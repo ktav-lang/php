@@ -338,22 +338,28 @@ describe('native source edit (C ABI parity, ABI version 2)', function () {
 
     it('replaces a nested leaf with an object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($requireNativeEdit) {
         $requireNativeEdit();
-        $value = ['note' => "    four\n      six"];
-        $lfSource = "o: {\n    i: {\n        x: 1\n        k: old\n    }\n}\n";
-        $lfExpected = "o: {\n    i: {\n        x: 1\n        k: {\n"
-            . "            note: ((\n    four\n      six\n            ))\n"
-            . "        }\n    }\n}\n";
-        expect(Ktav::editValue($lfSource, 'o.i.k', $value))->toBe($lfExpected);
-        expect(Ktav::editValueSegments($lfSource, ['o', 'i', 'k'], $value))->toBe($lfExpected);
-        expect(Ktav::loads($lfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
-        $crlfSource = "o: {\r\n    i: {\r\n        x: 1\r\n        k: old\r\n    }\r\n}\r\n";
-        $crlfExpected = "o: {\r\n    i: {\r\n        x: 1\r\n        k: {\r\n"
-            . "            note: ((\r\n    four\r\n      six\r\n            ))\r\n"
-            . "        }\r\n    }\r\n}\r\n";
-        expect(Ktav::editValue($crlfSource, 'o.i.k', $value))->toBe($crlfExpected);
-        expect(Ktav::editValueSegments($crlfSource, ['o', 'i', 'k'], $value))->toBe($crlfExpected);
-        expect(Ktav::loads($crlfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
+        // Rust core 1f7c717 oracle: source `a: {value: old}` block,
+        // path a.value, replacement Object {text: "    four\n      six"};
+        // structural markers reindent (`text` at 8, verbatim closer
+        // `))` at 8), data lines stay verbatim at column 0.
+        $value = ['text' => "    four\n      six"];
+        $lfSource = "a: {\n    value: old\n}\n";
+        $lfExpected = "a: {\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $lfActual = Ktav::editValue($lfSource, 'a.value', $value);
+        expect($lfActual)->toBe($lfExpected);
+        expect(Ktav::editValueSegments($lfSource, ['a', 'value'], $value))->toBe($lfExpected);
+        expect(Ktav::loads($lfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+        $crlfSource = "a: {\r\n    value: old\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $crlfActual = Ktav::editValue($crlfSource, 'a.value', $value);
+        expect($crlfActual)->toBe($crlfExpected);
+        expect(Ktav::editValueSegments($crlfSource, ['a', 'value'], $value))->toBe($crlfExpected);
+        expect(Ktav::loads($crlfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
     });
 });

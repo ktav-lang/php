@@ -2024,6 +2024,14 @@ final class EditSplice
      * Prefix every non-empty line with $childIndent, keeping verbatim
      * multiline-string content verbatim (context heuristic, fail-closed
      * under the semantic verification).
+     *
+     * The closing `))` line of a verbatim block is a STRUCTURAL marker,
+     * not data: the writer renders the block at its own document depth
+     * (closer at column 0 for a root render), so the closer must be
+     * reindented together with the rest of the structure while the DATA
+     * lines between `((` and `))` stay verbatim. A verbatim DATA line
+     * equal to `))` is impossible (the § 5.6.1 chooser fails closed on
+     * a sole `))` line), so the trim test can only match the closer.
      */
     private static function indentLines(string $doc, string $childIndent, string $eol): string
     {
@@ -2031,16 +2039,18 @@ final class EditSplice
         $out = [];
         $inVerbatim = false;
         foreach ($lines as $line) {
+            $t = trim($line, " \t");
             if ($line !== '' && !$inVerbatim) {
                 $out[] = $childIndent . $line;
+            } elseif ($inVerbatim && $t === '))') {
+                // Structural closer of the verbatim block: reindent.
+                $out[] = $childIndent . $line;
+                $inVerbatim = false;
             } else {
                 $out[] = $line;
             }
-            $t = trim($line, " \t");
             if (substr($line, -2) === '((') {
                 $inVerbatim = true;
-            } elseif ($t === '))') {
-                $inVerbatim = false;
             }
         }
         return implode($eol, $out);

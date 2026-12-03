@@ -124,32 +124,37 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
     });
 
     it('inserts a nested object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($insert, $segments) {
-        // Rust core 1f7c717: the string carries four spaces before
-        // "four" and six before "six"; the value separator is LF.
-        // Reindentation may move STRUCTURAL markers only — the data
-        // bytes (leading spaces included) stay verbatim at column 0.
-        $value = ['note' => "    four\n      six"];
+        // Rust core 1f7c717 oracle: source `a: {x: 1}` block, path
+        // a.value, value Object {text: "    four\n      six"} (four
+        // spaces before "four", six before "six", LF separator).
+        // Structural markers reindent — `text` at 8, the verbatim
+        // closer `))` at 8 — while the DATA lines stay verbatim at
+        // column 0, leading spaces included.
+        $value = ['text' => "    four\n      six"];
 
-        $lfSource = "o: {\n    i: {\n        x: 1\n    }\n}\n";
-        $lfExpected = "o: {\n    i: {\n        x: 1\n        k: {\n"
-            . "            note: ((\n    four\n      six\n            ))\n"
-            . "        }\n    }\n}\n";
-        expect($insert($lfSource, 'o.i.k', $value))->toBe($lfExpected);
-        expect($segments($lfSource, ['o', 'i', 'k'], $value))->toBe($lfExpected);
+        $lfSource = "a: {\n    x: 1\n}\n";
+        $lfExpected = "a: {\n    x: 1\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $lfActual = $insert($lfSource, 'a.value', $value);
+        expect($lfActual)->toBe($lfExpected);
+        expect($segments($lfSource, ['a', 'value'], $value))->toBe($lfExpected);
 
-        $crlfSource = "o: {\r\n    i: {\r\n        x: 1\r\n    }\r\n}\r\n";
-        $crlfExpected = "o: {\r\n    i: {\r\n        x: 1\r\n        k: {\r\n"
-            . "            note: ((\r\n    four\r\n      six\r\n            ))\r\n"
-            . "        }\r\n    }\r\n}\r\n";
-        expect($insert($crlfSource, 'o.i.k', $value))->toBe($crlfExpected);
-        expect($segments($crlfSource, ['o', 'i', 'k'], $value))->toBe($crlfExpected);
+        $crlfSource = "a: {\r\n    x: 1\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    x: 1\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $crlfActual = $insert($crlfSource, 'a.value', $value);
+        expect($crlfActual)->toBe($crlfExpected);
+        expect($segments($crlfSource, ['a', 'value'], $value))->toBe($crlfExpected);
 
-        // Reparse compares the VALUE on both EOLs (verbatim block
-        // content joins with LF per § 5.6, terminators excluded).
-        expect(PureBackend::loads($lfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
-        expect(PureBackend::loads($crlfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
+        // Reparse the ACTUAL bytes on both EOLs and compare the VALUE
+        // (verbatim block content joins with LF per § 5.6, terminators
+        // excluded; the significant leading spaces survive).
+        expect(PureBackend::loads($lfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
     });
 
     it('returns the insertion error oracles without overwriting', function () use ($insert, $segments, $fails) {

@@ -52,11 +52,14 @@ describe('spec 0.9 corpus (fail-closed, raw bytes, dual backend)', function () {
             // Enabled but missing artifact: FAIL, never skip.
             Corpus::requireNative();
         }
+        $executed = 0;
         foreach (Corpus09::fixtures() as $category => $files) {
             foreach ($files as $path) {
                 Corpus09::run($path, $category, $native);
+                ++$executed;
             }
         }
+        expect($executed)->toBe(Corpus09::TOTAL);
     };
 
     it('executes every fixture through the pure parser over raw bytes', function () use ($runAll) {

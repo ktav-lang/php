@@ -73,12 +73,14 @@ jobs:
               raise SystemExit('unexpected PHP candidate source')
           source = Path('crates/cabi/src/lib.rs')
           original = source.read_bytes()
-          # Historical 0.8.1 byte identity is retired for the 0.9
-          # candidate (the notice-hook overlay legitimately changes the
-          # file); the exact ORIGINAL bytes are still recorded below in
-          # the overlay provenance and the checkout is bound to the
-          # exact SOURCE_REF above. The reviewed 0.8.1 lock stays
-          # in-tree at ci/php-windows-gnu.lock as historical evidence.
+          # The notice hook is ALREADY part of the committed 0.9 source
+          # blob (the historical overlay was upstreamed), so the legacy
+          # append is NOT applied. Fail-closed identity proof instead:
+          # the exact reviewed hook bytes must appear EXACTLY ONCE in
+          # the checked-out source, the checkout is bound to the exact
+          # SOURCE_REF above, and the protected paths must show NO
+          # changes at all. The reviewed 0.8.1 lock stays in-tree at
+          # ci/php-windows-gnu.lock as historical evidence.
           if not 0 < len(original) <= 4 * 1024 * 1024:
               raise SystemExit('unexpected C ABI source size')
           stage = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-tools'
@@ -92,15 +94,18 @@ jobs:
                       raise SystemExit('existing PHP build hook requires review')
                   shutil.copyfile(path, destination)
           hook = b'include!(concat!(env!("OUT_DIR"), "/native_notices.rs"));'
-          if hook in original:
-              raise SystemExit('unexpected original notice overlay')
-          source.write_bytes(original + bytes([10, 10]) + hook + bytes([10]))
+          occurrences = original.count(hook)
+          if occurrences != 1:
+              raise SystemExit(
+                  'notice hook blob must be present exactly once in the '
+                  'checked-out C ABI source, found %d occurrences' % occurrences
+              )
           protected = ['Cargo.toml', 'crates', 'src', 'tests', 'examples', 'composer.json', 'composer.lock', 'kahlan-config.php', 'root-docs']
           changed = set(subprocess.check_output(['git', 'diff', '--name-only', '--', *protected], text=True).splitlines())
           changed.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '--', *protected], text=True).splitlines())
-          if changed != set(overlay):
-              raise SystemExit('PHP candidate changed protected source beyond notice metadata')
-          record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest()} for name in overlay}
+          if changed != set():
+              raise SystemExit('PHP candidate changed protected source; no legacy overlay is applied')
+          record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest(), 'legacy_overlay_applied': False} for name in overlay}
           (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-source-overlay.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
       - uses: actions/setup-python@v5
         with:

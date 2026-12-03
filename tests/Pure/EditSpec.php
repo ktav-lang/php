@@ -527,31 +527,36 @@ describe('pure source edit (spec 0.9 semantics)', function () {
     });
 
     it('replaces a nested leaf with an object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($edit, $editSegs) {
-        // Rust core 1f7c717: the string has four spaces before "four"
-        // and six before "six", LF as the value separator. Structural
-        // markers reindent (children at target indent + 4, closers at
-        // the target indent); the DATA lines stay verbatim at
+        // Rust core 1f7c717 oracle: source `a: {value: old}` block,
+        // path a.value, replacement Object {text: "    four\n      six"}
+        // (four spaces before "four", six before "six", LF separator).
+        // Structural markers reindent — `text` at 8, the verbatim
+        // closer `))` at 8 — while the DATA lines stay verbatim at
         // column 0, leading spaces included.
-        $value = ['note' => "    four\n      six"];
+        $value = ['text' => "    four\n      six"];
 
-        $lfSource = "o: {\n    i: {\n        x: 1\n        k: old\n    }\n}\n";
-        $lfExpected = "o: {\n    i: {\n        x: 1\n        k: {\n"
-            . "            note: ((\n    four\n      six\n            ))\n"
-            . "        }\n    }\n}\n";
-        expect($edit($lfSource, 'o.i.k', $value))->toBe($lfExpected);
-        expect($editSegs($lfSource, ['o', 'i', 'k'], $value))->toBe($lfExpected);
+        $lfSource = "a: {\n    value: old\n}\n";
+        $lfExpected = "a: {\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $lfActual = $edit($lfSource, 'a.value', $value);
+        expect($lfActual)->toBe($lfExpected);
+        expect($editSegs($lfSource, ['a', 'value'], $value))->toBe($lfExpected);
 
-        $crlfSource = "o: {\r\n    i: {\r\n        x: 1\r\n        k: old\r\n    }\r\n}\r\n";
-        $crlfExpected = "o: {\r\n    i: {\r\n        x: 1\r\n        k: {\r\n"
-            . "            note: ((\r\n    four\r\n      six\r\n            ))\r\n"
-            . "        }\r\n    }\r\n}\r\n";
-        expect($edit($crlfSource, 'o.i.k', $value))->toBe($crlfExpected);
-        expect($editSegs($crlfSource, ['o', 'i', 'k'], $value))->toBe($crlfExpected);
+        $crlfSource = "a: {\r\n    value: old\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $crlfActual = $edit($crlfSource, 'a.value', $value);
+        expect($crlfActual)->toBe($crlfExpected);
+        expect($editSegs($crlfSource, ['a', 'value'], $value))->toBe($crlfExpected);
 
-        // Reparse: the value round-trips exactly on both EOLs.
-        expect(PureBackend::loads($lfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
-        expect(PureBackend::loads($crlfExpected)['o']['i']['k'])
-            ->toBe(['note' => "    four\n      six"]);
+        // Reparse the ACTUAL bytes on both EOLs and compare the VALUE
+        // (verbatim block content joins with LF per § 5.6, terminators
+        // excluded; the significant leading spaces survive).
+        expect(PureBackend::loads($lfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
     });
 });

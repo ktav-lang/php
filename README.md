@@ -454,7 +454,7 @@ On first call:
 `<userCache>` is `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on
 macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 
-Version 0.8.1 native assets are resolved by the steps above. Overrides and cached binaries are verified at load time: the loaded library must report version 0.8.1 or a KtavException names expected vs actual. The
+The 0.9.0 candidate resolves the native library OFFLINE first: an explicit `KTAV_LIB_PATH` (step 1) pointing at the staged, CI-verified binary is the primary path and never touches the network; the GitHub Release download (step 3) only exists after the v0.9.0 release is published. Overrides and cached binaries are verified at load time by the AUTHORITATIVE C ABI gate: the loaded library must report ABI version 2, or a KtavException names expected vs actual (the version STRING is informational since the immutable git-core pin). The
 pure PHP backend (`Ktav\PureBackend`) bypasses this entire chain —
 it needs no native library, even with `ext-ffi` disabled.
 
