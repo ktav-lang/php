@@ -70,7 +70,9 @@ for backend, controls in [('native', 15), ('pure', 30)]:
 rows = []
 for label, options in [('full', []), ('native-corpus', ['--spec=tests/ConformanceSpec.php'])]:
     report = 'php-gnu-' + label + '.json'
-    command = [str(php), '-d', 'ffi.enable=1', 'vendor/bin/kahlan', '--reporter=verbose', '--reporter=json:' + report, *options]
+    # The full Kahlan runner instruments the entire suite; cycle probes keep their own 128M cap.
+    suite_ini = ['-d', 'memory_limit=256M'] if label == 'full' else []
+    command = [str(php), '-d', 'ffi.enable=1', *suite_ini, 'vendor/bin/kahlan', '--reporter=verbose', '--reporter=json:' + report, *options]
     result = subprocess.run(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500)
     (output / (label + '-stdout.txt')).write_bytes(result.stdout)
     (output / (label + '-stderr.txt')).write_bytes(result.stderr)
