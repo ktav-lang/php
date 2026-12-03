@@ -16,7 +16,7 @@ describe('PureBackend (public API)', function () {
 
     it('is always available and reports its own version marker', function () {
         expect(PureBackend::isAvailable())->toBe(true);
-        expect(PureBackend::version())->toBe('pure-0.8.1');
+        expect(PureBackend::version())->toBe('pure-0.9.0');
     });
 
     describe('::loads', function () {

@@ -146,28 +146,30 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Verify published Rust core provenance
+      - name: Verify git-core Rust provenance (c1d569f, ABI 2)
         shell: bash
         run: |
           set -euo pipefail
+          # The 0.9 core is NOT on crates.io: provenance is the immutable
+          # GIT pin chosen for the release candidate, verified the same
+          # way as the main CI guard. A registry swap, a local-path
+          # override, a moved rev or a different branch fails here.
           cargo generate-lockfile
-          cargo update -p ktav --precise 0.8.1
           python3 - <<'PY'
-          import tomllib
-          with open('Cargo.lock', 'rb') as source:
-              packages = tomllib.load(source)['package']
-          core = [package for package in packages if package['name'] == 'ktav']
-          if len(core) != 1:
-              raise SystemExit('expected exactly one ktav core')
-          expected = {
-              'version': '0.8.1',
-              'source': 'registry+https://github.com/rust-lang/crates.io-index',
-              'checksum': '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5',
-          }
-          for field, value in expected.items():
-              if core[0].get(field) != value:
-                  raise SystemExit(f'ktav {field} mismatch: {core[0].get(field)!r}')
-          print('published ktav 0.8.1 core provenance verified')
+          import sys, tomllib
+          REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          with open('Cargo.lock', 'rb') as f:
+              data = tomllib.load(f)
+          pkgs = [p for p in data.get('package', []) if p.get('name') == 'ktav']
+          if len(pkgs) != 1:
+              sys.exit('expected exactly one ktav [[package]] entry, found %d' % len(pkgs))
+          p = pkgs[0]
+          src = p.get('source', '')
+          if src != 'git+https://github.com/ktav-lang/rust?rev=' + REV + '#' + REV or p.get('version') != '0.9.0':
+              sys.exit('ktav source %r is not the ktav-lang/rust git pin' % src)
+          if 'registry+' in src or 'path+' in src:
+              sys.exit('ktav source %r is a registry or local-path dependency' % src)
+          print('ktav git-core pin verified:', src)
           PY
 
       - uses: taiki-e/install-action@v2

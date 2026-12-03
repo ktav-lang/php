@@ -65,7 +65,7 @@ require $autoload;
 check(extension_loaded('json'), 'ext-json must be loaded');
 check(!extension_loaded('ffi'), 'FFI must be absent');
 check(!extension_loaded('mbstring'), 'mbstring must not be required or present');
-check(PureBackend::isAvailable() && PureBackend::version() === 'pure-0.8.1', 'pure version/availability mismatch');
+check(PureBackend::isAvailable() && PureBackend::version() === 'pure-0.9.0', 'pure version/availability mismatch');
 check(PureBackend::loads("ключ: value\ncount: 7\n") === ['ключ' => 'value', 'count' => 7], 'UTF-8 key parse failed');
 check(PureBackend::loadsStrict("count: 7\n") === ['count' => 7], 'strict canonical number failed');
 

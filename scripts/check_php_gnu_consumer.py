@@ -10,7 +10,11 @@ import struct
 import subprocess
 import sys
 
-SOURCE = 'c979b98d6decfb3c2808c8177eecf5d34dbc8634'
+# The caller passes the EXACT binding head via SOURCE_REF (workflow env);
+# the historical 0.8.1 head constant is retired.
+SOURCE = os.environ['SOURCE_REF']
+if not re.fullmatch(r'[0-9a-f]{40}', SOURCE):
+    raise ValueError('SOURCE_REF must be the exact 40-hex binding head')
 arch = os.environ['EXPECTED_ARCH']
 target = os.environ['EXPECTED_TARGET']
 if os.environ['ACTUAL_RUNNER_ARCH'].lower() != arch:

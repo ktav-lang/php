@@ -2,12 +2,19 @@
 
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-SOURCE = 'c979b98d6decfb3c2808c8177eecf5d34dbc8634'
+# The caller passes the EXACT binding head; the historical 0.8.1 head
+# constant is retired (historical evidence stays in-tree separately).
+SOURCE = os.environ.get('SOURCE_REF', '')
+GIT_CORE_REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+if not re.fullmatch(r'[0-9a-f]{40}', SOURCE):
+    raise SystemExit('SOURCE_REF must be the exact 40-hex binding head')
 TARGETS = {'x86_64-pc-windows-gnullvm': 'ktav_cabi-windows-amd64.dll', 'aarch64-pc-windows-gnullvm': 'ktav_cabi-windows-arm64.dll'}
 
 
@@ -23,8 +30,12 @@ def stage(evidence, output, target):
     bundle = json.loads((evidence / 'NOTICE.json').read_bytes())
     if source['source_ref'] != SOURCE or source['target'] != target or runtime['target'] != target or runtime['binary_sha256'] != report['binary_sha256']:
         raise ValueError('source-bound GNU producer identity differs')
-    if source['sdk_archive_sha256'] != 'fd5462b7f5d93b2ff981fcd3f9c7e427e47f3203c64ea91c27bcc444eebd74cd' or hashlib.sha256((evidence / 'Cargo.lock').read_bytes()).hexdigest() != 'a7066ecc92727ae12c3905cbf1a2b73266da609773356f725e931682381b7a8b':
-        raise ValueError('reviewed SDK or original PHP lock differs')
+    if source['sdk_archive_sha256'] != 'fd5462b7f5d93b2ff981fcd3f9c7e427e47f3203c64ea91c27bcc444eebd74cd':
+        raise ValueError('reviewed SDK differs')
+    import tomllib
+    core = [item for item in tomllib.loads((evidence / 'Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+    if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=' + GIT_CORE_REV + '#' + GIT_CORE_REV:
+        raise ValueError('staged lock is not the immutable %s git core pin' % GIT_CORE_REV[:7])
     compiler = bundle['rust_compiler_builtins']
     runtimes = bundle['non_cargo_runtimes']
     if compiler['profile_sha256'] != '39cbf18420d5e0c0a35fb2d5e5fbed4db755488ea0ca11414944ead9fbabab92' or len(compiler['materials']) != 14 or compiler['compiler_builtins_license'] != 'MIT AND Apache-2.0 WITH LLVM-exception':

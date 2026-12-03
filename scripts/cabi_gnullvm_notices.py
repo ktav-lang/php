@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -197,8 +198,8 @@ def verify(evidence, binary, target):
     inputs = json.loads(read(evidence / 'link-input-fingerprints.json', MAX_FILE))
     verify_inputs(inputs, mapping, document, target)
     provenance = json.loads(read(evidence / 'source-provenance.json', MAX_FILE))
-    if provenance['sdk_archive_sha256'] != SDK_SHA or provenance['source_ref'] != 'c979b98d6decfb3c2808c8177eecf5d34dbc8634':
-        raise ValueError('C ABI source/SDK identity differs')
+    if provenance['sdk_archive_sha256'] != SDK_SHA or provenance['source_ref'] != os.environ.get('SOURCE_REF', ''):
+        raise ValueError('C ABI source/SDK identity differs (source_ref must equal the exact caller binding head)')
     report = {'target': target, 'binary_sha256': identity['binary_sha256'], 'notice_sha256': hashlib.sha256(notice).hexdigest(), 'catalog_sha256': CATALOG_SHA, 'sdk_inputs': len(expected['sdk_inputs']), 'retained_runtime_objects': len(expected['retained_objects']), 'source_records': len(document['source_files']), 'scope': 'Actual C ABI DLL resource and target-specific SDK input/source-grant binding; not NAPI compatibility, other targets or historical published artifact clearance.'}
     (evidence / 'native-runtime-verification.json').write_text(json.dumps(report, sort_keys=True, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, sort_keys=True))

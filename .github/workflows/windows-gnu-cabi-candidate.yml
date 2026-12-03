@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       source-ref:
-        description: Exact reviewed original PHP 0.8.1 source
+        description: Exact binding source commit (0.9 git-core candidate)
         required: true
         type: string
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source-ref || 'c979b98d6decfb3c2808c8177eecf5d34dbc8634' }}
+  SOURCE_REF: ${{ inputs.source-ref || github.sha }}
 
 jobs:
   cabi-gnullvm:
@@ -73,8 +73,14 @@ jobs:
               raise SystemExit('unexpected PHP candidate source')
           source = Path('crates/cabi/src/lib.rs')
           original = source.read_bytes()
-          if hashlib.sha256(original).hexdigest() != '19b09c00fb7491b4a27a974b7cf4aec84dd629f1e253febfa78dcd073279cf61':
-              raise SystemExit('original PHP C ABI source differs')
+          # Historical 0.8.1 byte identity is retired for the 0.9
+          # candidate (the notice-hook overlay legitimately changes the
+          # file); the exact ORIGINAL bytes are still recorded below in
+          # the overlay provenance and the checkout is bound to the
+          # exact SOURCE_REF above. The reviewed 0.8.1 lock stays
+          # in-tree at ci/php-windows-gnu.lock as historical evidence.
+          if not 0 < len(original) <= 4 * 1024 * 1024:
+              raise SystemExit('unexpected C ABI source size')
           stage = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-tools'
           overlay = ['crates/cabi/build.rs', 'crates/cabi/src/lib.rs']
           baseline = {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() if Path(name).is_file() else None for name in overlay}
@@ -94,10 +100,6 @@ jobs:
           changed.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '--', *protected], text=True).splitlines())
           if changed != set(overlay):
               raise SystemExit('PHP candidate changed protected source beyond notice metadata')
-          lock = Path('ci/php-windows-gnu.lock').read_bytes()
-          if hashlib.sha256(lock).hexdigest() != 'a7066ecc92727ae12c3905cbf1a2b73266da609773356f725e931682381b7a8b':
-              raise SystemExit('reviewed PHP lock differs')
-          Path('Cargo.lock').write_bytes(lock)
           record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest()} for name in overlay}
           (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-source-overlay.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
       - uses: actions/setup-python@v5
@@ -127,10 +129,17 @@ jobs:
           import sys
           import tomllib
           from pathlib import Path
+          # The 0.9 candidate generates its own lockfile from the
+          # workspace (the core is the immutable GIT pin c1d569f, not a
+          # registry crate) and verifies it fail-closed before any
+          # build; the generated lock doubles as staged evidence below.
+          subprocess.run(['cargo', 'generate-lockfile'], check=True)
           core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
-          if len(core) != 1 or core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
-              raise SystemExit('original registry core identity differs')
+          REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=' + REV + '#' + REV:
+              raise SystemExit('ktav core is not the immutable %s git pin: %r' % (REV[:7], core[0]))
           evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
+          shutil.copyfile('Cargo.lock', evidence / 'Cargo.lock')
           subprocess.run([sys.executable, 'scripts/prepare_cabi_notices.py', str(evidence)], check=True)
           for name in ['LICENSE-MIT', 'LICENSE-APACHE']:
               shutil.copyfile(name, evidence / name)
@@ -183,7 +192,7 @@ jobs:
               raise SystemExit('candidate compiler missing')
           evidence = root / 'cabi-gnullvm-evidence'
           (evidence / 'compiler-version.txt').write_bytes(subprocess.check_output([str(compiler), '--version']))
-          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': 'Original PHP 0.8.1 C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.'}
+          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': 'PHP 0.9.0 git-core (c1d569f, ABI 2) C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.'}
           (evidence / 'source-provenance.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
           key = 'CARGO_TARGET_' + os.environ['CABI_TARGET'].upper().replace('-', '_') + '_LINKER'
           flags = ['-C', 'target-feature=+crt-static', '-C', 'link-arg=-Wl,-Map,' + (evidence / 'native-link.map').as_posix(), '-C', 'link-arg=-Wl,--reproduce=' + (root / 'cabi-gnullvm-link.tar').as_posix()]
@@ -192,7 +201,7 @@ jobs:
                   output.write(name + '=' + value + '\n')
           with Path(os.environ['GITHUB_PATH']).open('a', encoding='utf-8') as output:
               output.write(str(install / 'bin') + '\n')
-      - name: Build original C ABI APIs with the reviewed notice resource
+      - name: Build the C ABI APIs with the verified notice resource
         run: cargo build --locked --release -p ktav-cabi --target ${{ matrix.target }}
       - name: Capture exact PE, link inputs and original SDK legal documents
         shell: python
@@ -233,9 +242,9 @@ jobs:
           if not imports or not all(os_import(name) for name in imports):
               raise SystemExit('C ABI candidate imports a non-OS runtime DLL: ' + repr(imports))
           exports = re.findall(rb'^\s*Name: (ktav_[^\r\n]+)\s*$', pe, re.M)
-          expected_exports = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version'}
-          if len(exports) != 10 or set(exports) != expected_exports:
-              raise SystemExit('original callable C ABI export set differs')
+          expected_exports = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version', b'ktav_edit_value', b'ktav_edit_value_segments', b'ktav_insert_value', b'ktav_insert_value_segments', b'ktav_remove_value', b'ktav_remove_value_segments', b'ktav_rename_key', b'ktav_rename_key_segments'}
+          if len(exports) != 18 or set(exports) != expected_exports:
+              raise SystemExit('callable C ABI export set differs (ABI 2 document + source-edit/mutation set)')
           if len(re.findall(rb'^\s*Name: KTAV_THIRD_PARTY_NOTICES\s*$', pe, re.M)) != 1:
               raise SystemExit('C ABI notice static export missing')
           link_map = evidence / 'native-link.map'

@@ -123,6 +123,35 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
         }
     });
 
+    it('inserts a nested object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($insert, $segments) {
+        // Rust core 1f7c717: the string carries four spaces before
+        // "four" and six before "six"; the value separator is LF.
+        // Reindentation may move STRUCTURAL markers only — the data
+        // bytes (leading spaces included) stay verbatim at column 0.
+        $value = ['note' => "    four\n      six"];
+
+        $lfSource = "o: {\n    i: {\n        x: 1\n    }\n}\n";
+        $lfExpected = "o: {\n    i: {\n        x: 1\n        k: {\n"
+            . "            note: ((\n    four\n      six\n            ))\n"
+            . "        }\n    }\n}\n";
+        expect($insert($lfSource, 'o.i.k', $value))->toBe($lfExpected);
+        expect($segments($lfSource, ['o', 'i', 'k'], $value))->toBe($lfExpected);
+
+        $crlfSource = "o: {\r\n    i: {\r\n        x: 1\r\n    }\r\n}\r\n";
+        $crlfExpected = "o: {\r\n    i: {\r\n        x: 1\r\n        k: {\r\n"
+            . "            note: ((\r\n    four\r\n      six\r\n            ))\r\n"
+            . "        }\r\n    }\r\n}\r\n";
+        expect($insert($crlfSource, 'o.i.k', $value))->toBe($crlfExpected);
+        expect($segments($crlfSource, ['o', 'i', 'k'], $value))->toBe($crlfExpected);
+
+        // Reparse compares the VALUE on both EOLs (verbatim block
+        // content joins with LF per § 5.6, terminators excluded).
+        expect(PureBackend::loads($lfExpected)['o']['i']['k'])
+            ->toBe(['note' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfExpected)['o']['i']['k'])
+            ->toBe(['note' => "    four\n      six"]);
+    });
+
     it('returns the insertion error oracles without overwriting', function () use ($insert, $segments, $fails) {
         $e = $fails(static function () use ($insert) { $insert("a: 1\n", 'a', 'x'); }, 'EditAlreadyExists');
         expect($e->getMessage())->toBe('edit target already exists; insertion never overwrites');

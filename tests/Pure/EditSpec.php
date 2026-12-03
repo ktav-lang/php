@@ -525,4 +525,33 @@ describe('pure source edit (spec 0.9 semantics)', function () {
         expect($edit("cfg: {a: 1}\n", 'cfg.a', "p\rq"))
             ->toBe("cfg: {a: p\\rq}\n");
     });
+
+    it('replaces a nested leaf with an object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($edit, $editSegs) {
+        // Rust core 1f7c717: the string has four spaces before "four"
+        // and six before "six", LF as the value separator. Structural
+        // markers reindent (children at target indent + 4, closers at
+        // the target indent); the DATA lines stay verbatim at
+        // column 0, leading spaces included.
+        $value = ['note' => "    four\n      six"];
+
+        $lfSource = "o: {\n    i: {\n        x: 1\n        k: old\n    }\n}\n";
+        $lfExpected = "o: {\n    i: {\n        x: 1\n        k: {\n"
+            . "            note: ((\n    four\n      six\n            ))\n"
+            . "        }\n    }\n}\n";
+        expect($edit($lfSource, 'o.i.k', $value))->toBe($lfExpected);
+        expect($editSegs($lfSource, ['o', 'i', 'k'], $value))->toBe($lfExpected);
+
+        $crlfSource = "o: {\r\n    i: {\r\n        x: 1\r\n        k: old\r\n    }\r\n}\r\n";
+        $crlfExpected = "o: {\r\n    i: {\r\n        x: 1\r\n        k: {\r\n"
+            . "            note: ((\r\n    four\r\n      six\r\n            ))\r\n"
+            . "        }\r\n    }\r\n}\r\n";
+        expect($edit($crlfSource, 'o.i.k', $value))->toBe($crlfExpected);
+        expect($editSegs($crlfSource, ['o', 'i', 'k'], $value))->toBe($crlfExpected);
+
+        // Reparse: the value round-trips exactly on both EOLs.
+        expect(PureBackend::loads($lfExpected)['o']['i']['k'])
+            ->toBe(['note' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfExpected)['o']['i']['k'])
+            ->toBe(['note' => "    four\n      six"]);
+    });
 });
