@@ -8,7 +8,7 @@ use Ktav\KtavException;
 
 /**
  * Pure-PHP backend facade — a full parser AND writer implementation
- * of Ktav 0.8.1 that loads no native library, WASM or subprocess.
+ * of Ktav 0.9 that loads no native library, WASM or subprocess.
  * Same nine-operation surface as the native `Ktav` facade, same
  * nine-field error envelopes (built directly, never over the JSON
  * wire). Explicitly opted into per call; no global backend state, no
@@ -20,7 +20,7 @@ use Ktav\KtavException;
 final class PureKtav
 {
     /** Pure-backend version marker (never a native version). */
-    const VERSION = 'pure-0.8.1';
+    const VERSION = 'pure-0.9.0';
 
     /** Declared inline-nesting limit, shared with the Rust core. */
     const MAX_DEPTH = PureScanner::MAX_INLINE_DEPTH;

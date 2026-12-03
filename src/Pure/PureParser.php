@@ -7,7 +7,7 @@ namespace Ktav\Pure;
 use Ktav\KtavException;
 
 /**
- * Single-pass byte-cursor parser for Ktav 0.8.1 (pure-PHP backend).
+ * Single-pass byte-cursor parser for Ktav 0.9 (pure-PHP backend).
  *
  * One linear walk over the raw input bytes; line dispatch per § 5.1,
  * root detection per § 5.0.1, dotted-key merge per § 5.3.2 (hash-map

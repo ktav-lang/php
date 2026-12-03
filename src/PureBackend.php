@@ -6,7 +6,7 @@ namespace Ktav;
 
 /**
  * Explicit opt-in entry point for the pure-PHP backend — a full
- * parser AND writer implementation of Ktav 0.8.1 with no native
+ * parser AND writer implementation of Ktav 0.9 with no native
  * library, WASM module, download or subprocess. Static selection per
  * call (`PureBackend::loads` vs `Ktav::loads`); there is no global
  * backend flag and no fallback in either direction, so choosing pure
@@ -158,7 +158,7 @@ final class PureBackend
     }
 
     /**
-     * Pure-backend version marker (`pure-0.8.1` style) — never a
+     * Pure-backend version marker (`pure-0.9.0` style) — never a
      * native version; the native one stays `Ktav::nativeVersion()`.
      */
     public static function version(): string

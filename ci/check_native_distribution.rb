@@ -46,7 +46,9 @@ stager = File.read('scripts/stage_php_gnu_release.py')
 end
 caller = YAML.load_file('.github/workflows/native-distribution-check.yml').fetch('jobs').fetch('native-distribution')
 abort 'wrong native CI caller' unless caller.fetch('uses') == path
-abort 'native CI source is not published PHP 0.8.1' unless caller.fetch('with').fetch('source-ref') == 'c979b98d6decfb3c2808c8177eecf5d34dbc8634'
+# The caller must pass the EXACT binding head (PR head SHA), never a
+# stale historical ref such as the retired 0.8.1 head.
+abort 'native CI caller must pass the exact PR head as source-ref' unless caller.fetch('with').fetch('source-ref') == '${{ github.event.pull_request.head.sha }}'
 release = YAML.load_file('.github/workflows/release.yml').fetch('jobs')
 producer = release.fetch('build-native')
 abort 'production native build differs from CI' unless producer.fetch('uses') == path

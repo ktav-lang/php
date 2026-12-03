@@ -16,6 +16,7 @@ itself — for the latter see
 - Add native and standalone pure editing by textual path or literal segments: source splicing, preserved container forms, minimal readability transitions, comment protection, byte-identical no-op and semantic verification.
 - Apply 0.9 source diagnostics and the pinned 412-case conformance corpus, including 72 diagnostic fixtures with raw UTF-8 byte locations and EOF opener spans.
 - Native uses the immutable preparing-0.9 core and C ABI 2; pure remains independent of native binaries. Package versions are unchanged; this functionality is not published in 0.8.1.
+- Release-candidate version alignment: workspace `ktav-cabi` 0.9.0 (spec-version 0.9.0), pure marker `pure-0.9.0`, native library version `0.9.0`; the immutable core pin moves to `c1d569f60b7f64fe94b5f022082a52c0bcac194e` (ABI 2). The 0.9 candidate resolves the native library OFFLINE from the staged CI-verified binary (`KTAV_LIB_PATH`); the v0.9.0 release download appears only after publication, and this candidate publishes nothing.
 
 ### Documentation
 
@@ -23,7 +24,7 @@ itself — for the latter see
 
 ## Unreleased
 
-- PHP source mutation now includes insert, remove and rename in both native and standalone pure backends. Insert adds a new final Object key without overwriting; remove targets an existing Object member or Array element without pruning ancestors (later Array elements shift); rename requires an existing final Object member and an absent destination key in that Object, preserving position and value. Insert requires an existing parent Object; Array insertion is unsupported. Native uses ABI 2 and the verified Rust core pin `8b6b45ffbd9e50e1588e8ab6b1ae5d422bbe8910`; package versions remain unchanged and this unreleased 0.9 functionality is not part of published 0.8.1.
+- PHP source mutation now includes insert, remove and rename in both native and standalone pure backends. Insert adds a new final Object key without overwriting; remove targets an existing Object member or Array element without pruning ancestors (later Array elements shift); rename requires an existing final Object member and an absent destination key in that Object, preserving position and value. Insert requires an existing parent Object; Array insertion is unsupported. Native uses ABI 2 and the verified Rust core pin `c1d569f60b7f64fe94b5f022082a52c0bcac194e`; package versions remain unchanged and this unreleased 0.9 functionality is not part of published 0.8.1.
 
 ### 0.8.1
 

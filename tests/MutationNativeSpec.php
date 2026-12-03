@@ -511,4 +511,30 @@ b: 2
             'UnclosedCompound'
         );
     });
+
+    it('inserts a nested object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($requireMutationAbi, $compareSuccess) {
+        $requireMutationAbi();
+        // Rust core 1f7c717 oracle: path a.value, value Object
+        // {text: "    four\n      six"}; structural markers reindent
+        // (`text` at 8, verbatim closer `))` at 8), data verbatim.
+        $value = ['text' => "    four\n      six"];
+        $lfSource = "a: {\n    x: 1\n}\n";
+        $lfExpected = "a: {\n    x: 1\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $compareSuccess(
+            function () use ($lfSource, $value) { return Ktav::insertValue($lfSource, 'a.value', $value); },
+            function () use ($lfSource, $value) { return PureBackend::insertValue($lfSource, 'a.value', $value); },
+            $lfExpected
+        );
+        $crlfSource = "a: {\r\n    x: 1\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    x: 1\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $compareSuccess(
+            function () use ($crlfSource, $value) { return Ktav::insertValue($crlfSource, 'a.value', $value); },
+            function () use ($crlfSource, $value) { return PureBackend::insertValue($crlfSource, 'a.value', $value); },
+            $crlfExpected
+        );
+    });
 });

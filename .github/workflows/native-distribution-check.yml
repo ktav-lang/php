@@ -10,4 +10,7 @@ jobs:
   native-distribution:
     uses: ./.github/workflows/native-distribution.yml
     with:
-      source-ref: c979b98d6decfb3c2808c8177eecf5d34dbc8634
+      # The caller passes the EXACT binding head under review — the PR
+      # head SHA — never a stale historical ref. The producer validates
+      # the checkout against this SHA and the git core pin c1d569f.
+      source-ref: ${{ github.event.pull_request.head.sha }}

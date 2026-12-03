@@ -525,4 +525,38 @@ describe('pure source edit (spec 0.9 semantics)', function () {
         expect($edit("cfg: {a: 1}\n", 'cfg.a', "p\rq"))
             ->toBe("cfg: {a: p\\rq}\n");
     });
+
+    it('replaces a nested leaf with an object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($edit, $editSegs) {
+        // Rust core 1f7c717 oracle: source `a: {value: old}` block,
+        // path a.value, replacement Object {text: "    four\n      six"}
+        // (four spaces before "four", six before "six", LF separator).
+        // Structural markers reindent — `text` at 8, the verbatim
+        // closer `))` at 8 — while the DATA lines stay verbatim at
+        // column 0, leading spaces included.
+        $value = ['text' => "    four\n      six"];
+
+        $lfSource = "a: {\n    value: old\n}\n";
+        $lfExpected = "a: {\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $lfActual = $edit($lfSource, 'a.value', $value);
+        expect($lfActual)->toBe($lfExpected);
+        expect($editSegs($lfSource, ['a', 'value'], $value))->toBe($lfExpected);
+
+        $crlfSource = "a: {\r\n    value: old\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $crlfActual = $edit($crlfSource, 'a.value', $value);
+        expect($crlfActual)->toBe($crlfExpected);
+        expect($editSegs($crlfSource, ['a', 'value'], $value))->toBe($crlfExpected);
+
+        // Reparse the ACTUAL bytes on both EOLs and compare the VALUE
+        // (verbatim block content joins with LF per § 5.6, terminators
+        // excluded; the significant leading spaces survive).
+        expect(PureBackend::loads($lfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+    });
 });

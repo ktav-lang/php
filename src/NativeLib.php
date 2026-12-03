@@ -13,8 +13,18 @@ namespace Ktav;
  */
 final class NativeLib
 {
-    /** Version of `ktav_cabi` this build expects. Bump per release. */
-    public const LIB_VERSION = '0.8.1';
+    /**
+     * Version of `ktav_cabi` this build expects. Bump per release.
+     *
+     * The 0.9 candidate resolves the library OFFLINE first: an explicit
+     * `KTAV_LIB_PATH` (or `NativeLoader::setLibraryPath()`) to the
+     * staged, CI-verified binary is the primary path and never touches
+     * the network. The GitHub release download URL below only exists
+     * AFTER the v0.9.0 release is published — until then the staged
+     * binary is the only supported source, and a failed download is a
+     * loud KtavException, never a fallback.
+     */
+    public const LIB_VERSION = '0.9.0';
 
     // PHP-FFI knows uint8_t / size_t as built-in types — no typedefs
     // needed. The previous `typedef unsigned long long size_t` was
@@ -83,11 +93,11 @@ final class NativeLib
             );
         }
         // Provenance: a stale override / cache entry may carry an OLD
-        // binary. Since the immutable git-core pin (8b6b45f) the
+        // binary. Since the immutable git-core pin (c1d569f) the
         // version STRING is no longer statically knowable, so the
         // AUTHORITATIVE load gate is the C ABI version: an ABI-1 (or
         // any non-2) binary is rejected for EVERY native operation.
-        // The exact 8b6b45f rev is provenance-checked in CI against
+        // The exact c1d569f rev is provenance-checked in CI against
         // Cargo.lock instead of here.
         self::assertAbiVersion((int) self::$ffi->ktav_abi_version(), $path);
         return self::$ffi;

@@ -123,6 +123,40 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
         }
     });
 
+    it('inserts a nested object whose multiline string keeps significant leading spaces (Rust 1f7c717)', function () use ($insert, $segments) {
+        // Rust core 1f7c717 oracle: source `a: {x: 1}` block, path
+        // a.value, value Object {text: "    four\n      six"} (four
+        // spaces before "four", six before "six", LF separator).
+        // Structural markers reindent — `text` at 8, the verbatim
+        // closer `))` at 8 — while the DATA lines stay verbatim at
+        // column 0, leading spaces included.
+        $value = ['text' => "    four\n      six"];
+
+        $lfSource = "a: {\n    x: 1\n}\n";
+        $lfExpected = "a: {\n    x: 1\n    value: {\n"
+            . "        text: ((\n    four\n      six\n        ))\n"
+            . "    }\n}\n";
+        $lfActual = $insert($lfSource, 'a.value', $value);
+        expect($lfActual)->toBe($lfExpected);
+        expect($segments($lfSource, ['a', 'value'], $value))->toBe($lfExpected);
+
+        $crlfSource = "a: {\r\n    x: 1\r\n}\r\n";
+        $crlfExpected = "a: {\r\n    x: 1\r\n    value: {\r\n"
+            . "        text: ((\r\n    four\r\n      six\r\n        ))\r\n"
+            . "    }\r\n}\r\n";
+        $crlfActual = $insert($crlfSource, 'a.value', $value);
+        expect($crlfActual)->toBe($crlfExpected);
+        expect($segments($crlfSource, ['a', 'value'], $value))->toBe($crlfExpected);
+
+        // Reparse the ACTUAL bytes on both EOLs and compare the VALUE
+        // (verbatim block content joins with LF per § 5.6, terminators
+        // excluded; the significant leading spaces survive).
+        expect(PureBackend::loads($lfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+        expect(PureBackend::loads($crlfActual)['a']['value'])
+            ->toBe(['text' => "    four\n      six"]);
+    });
+
     it('returns the insertion error oracles without overwriting', function () use ($insert, $segments, $fails) {
         $e = $fails(static function () use ($insert) { $insert("a: 1\n", 'a', 'x'); }, 'EditAlreadyExists');
         expect($e->getMessage())->toBe('edit target already exists; insertion never overwrites');
