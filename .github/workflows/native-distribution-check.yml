@@ -14,3 +14,75 @@ jobs:
       # head SHA — never a stale historical ref. The producer validates
       # the checkout against this SHA and the git core pin c1d569f.
       source-ref: ${{ github.event.pull_request.head.sha }}
+
+  # Ordinary PR gate for the release distribution: reuses the SAME shared
+  # Composer ZIP producer (scripts/create_composer_dist.py) and the SAME
+  # isolated pure/native consumer checker
+  # (scripts/check_composer_dist_consumer.py) as the release workflow.
+  # The Linux native payload is NOT rebuilt here: this job downloads the
+  # native-distribution-x86_64-unknown-linux-gnu artifact produced by the
+  # native-distribution job above IN THIS SAME WORKFLOW RUN — i.e. built
+  # from exactly github.event.pull_request.head.sha (the producer checks
+  # its checkout against SOURCE_REF and writes sidecars carrying that
+  # source_ref, and check_composer_dist_consumer.py re-verifies
+  # SOURCE_REF, binary_sha256 and target against the downloaded sidecar).
+  # The downloaded artifact is the PR-head ZIP's payload — never a
+  # merge-ref binary. No secrets, no publication, no dependency on
+  # successful main CI.
+  composer-dist-pr:
+    name: Composer dist producer + isolated consumers (reused PR-head native payload)
+    runs-on: ubuntu-latest
+    needs: [native-distribution]
+    env:
+      SOURCE_REF: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: ffi, json
+          ini-values: ffi.enable=1
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reuse the exact-SHA Linux native payload from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: native-distribution-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/native-linux-amd64
+      - name: Assert the reused payload is bound to the exact PR head SHA
+        shell: python
+        run: |
+          import hashlib, json, os
+          from pathlib import Path
+          base = Path(os.environ['RUNNER_TEMP']) / 'native-linux-amd64'
+          library = base / 'libktav_cabi-linux-amd64.so'
+          sidecar = base / 'libktav_cabi-linux-amd64.so.NOTICE.manifest.json'
+          if library.is_symlink() or not library.is_file() or sidecar.is_symlink() or not sidecar.is_file():
+              raise SystemExit('reused Linux native payload or sidecar is missing')
+          report = json.loads(sidecar.read_text(encoding='utf-8'))
+          if report.get('source_ref') != os.environ['SOURCE_REF']:
+              raise SystemExit('reused native payload is not bound to the exact PR head SHA')
+          if report.get('binary_sha256') != hashlib.sha256(library.read_bytes()).hexdigest():
+              raise SystemExit('reused native payload digest differs from its source-SHA sidecar')
+          if report.get('target') != 'x86_64-unknown-linux-gnu':
+              raise SystemExit('reused native payload has the wrong target')
+      - name: Create the Composer ZIP with the shared producer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/create_composer_dist.py "$RUNNER_TEMP/composer-dist"
+      - name: Run isolated pure and native dist consumers on the exact PR tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/check_composer_dist_consumer.py \
+            "$RUNNER_TEMP/composer-dist" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so.NOTICE.manifest.json"

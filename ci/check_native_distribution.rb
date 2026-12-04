@@ -1,5 +1,4 @@
 require 'yaml'
-
 path = './.github/workflows/native-distribution.yml'
 workflow = YAML.load_file(path)
 triggers = workflow['on'] || workflow[true]
@@ -49,13 +48,25 @@ abort 'wrong native CI caller' unless caller.fetch('uses') == path
 # The caller must pass the EXACT binding head (PR head SHA), never a
 # stale historical ref such as the retired 0.8.1 head.
 abort 'native CI caller must pass the exact PR head as source-ref' unless caller.fetch('with').fetch('source-ref') == '${{ github.event.pull_request.head.sha }}'
-release = YAML.load_file('.github/workflows/release.yml').fetch('jobs')
+release_workflow = YAML.load_file('.github/workflows/release.yml')
+release = release_workflow.fetch('jobs')
 producer = release.fetch('build-native')
 abort 'production native build differs from CI' unless producer.fetch('uses') == path
-abort 'production source must follow caller commit' unless producer.fetch('with').fetch('source-ref') == '${{ github.sha }}'
-abort 'missing native publication gate' unless Array(release.fetch('release').fetch('needs')).include?('build-native')
-downloads = release.fetch('release').fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/download-artifact@') }
-abort 'unsafe artifact download' unless downloads.map { |step| step.fetch('with').slice('name', 'pattern') } == [{'pattern' => 'native-distribution-*'}]
+abort 'production source must follow verified caller commit' unless producer.fetch('with').fetch('source-ref') == '${{ needs.validate-source.outputs.source-ref }}'
+validation = release.fetch('validate-source')
+verify = validation.fetch('steps').find { |step| step['uses'].to_s.start_with?('actions/github-script@') }
+abort 'missing exact source, tag, ancestry and successful CI verification' unless verify && verify.fetch('with').fetch('script').include?('getCommit') && verify.fetch('with').fetch('script').include?('compareCommits') && verify.fetch('with').fetch('script').include?('successful completed push run') && verify.fetch('with').fetch('script').include?('v(0|[1-9]')
+abort 'missing Composer ZIP source-tree producer' unless release.fetch('composer-dist').fetch('steps').any? { |step| step['run'].to_s.include?('create_composer_dist.py') }
+consumer = release.fetch('composer-consumer')
+abort 'Composer dist consumers must require source-bound native producer' unless consumer.fetch('needs').sort == %w[build-native composer-dist validate-source].sort
+abort 'missing isolated pure/native Composer dist consumer' unless consumer.fetch('steps').any? { |step| step['run'].to_s.include?('check_composer_dist_consumer.py') }
+%w[git SOURCE_REF composer ZIP].each do |role|
+  abort "missing Composer tree proof role #{role}" unless File.read('scripts/create_composer_dist.py').include?(role)
+end
+abort 'Composer consumer lacks FFI-free isolated pure run' unless File.read('scripts/check_composer_dist_consumer.py').include?('php, "-n"') && File.read('scripts/composer_dist_pure_check.php').include?('class_exists(NativeLib::class, false)')
+abort 'Composer consumer lacks installed-path proof' unless File.read('scripts/check_composer_dist_consumer.py').include?('autoload resolved outside installed Composer dist')
+rehearsal = release.fetch('rehearsal')
+abort 'missing manual non-publishing rehearsal' unless release.fetch('rehearsal').fetch('if') == "github.event_name == 'workflow_dispatch'" && release.fetch('rehearsal').fetch('steps').any? { |step| step['run'].to_s.include?('check_release_artifacts.py') } && release.fetch('rehearsal').fetch('steps').none? { |step| step['uses'].to_s.start_with?('softprops/action-gh-release@') }
 steps = job.fetch('steps')
 ['Prepare locked native notice resource', 'Verify embedded resource and write distribution sidecars', 'Run PHP tests on matching target architecture'].each do |name|
   step = steps.find { |item| item['name'] == name }

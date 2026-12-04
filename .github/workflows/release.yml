@@ -5,45 +5,204 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      source-ref:
+        description: Exact 40-hex main commit with a successful PHP CI run (rehearsal only)
+        required: true
+        type: string
 
 permissions:
-  contents: write
-
-env:
-  CARGO_TERM_COLOR: always
+  contents: read
+  actions: read
 
 jobs:
-  # ------------------------------------------------------------------
-  # Cross-compile the cdylib for six platforms. Each job uploads a
-  # single asset named the way NativeLoader expects.
-  # ------------------------------------------------------------------
+  validate-source:
+    name: Verify release source
+    runs-on: ubuntu-latest
+    outputs:
+      source-ref: ${{ steps.verify.outputs.source-ref }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Verify exact tag, main ancestry, version and successful CI
+        id: verify
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const release = context.eventName === 'push';
+            const source = release ? context.sha : (context.payload.inputs?.['source-ref'] || '');
+            if (!/^[0-9a-f]{40}$/.test(source)) throw new Error('source-ref must be an exact 40-hex commit SHA');
+            const commit = await github.rest.repos.getCommit({ owner, repo, ref: source });
+            if (commit.data.sha !== source) throw new Error('source-ref did not resolve to the exact requested commit');
+            const ancestry = await github.rest.repos.compareCommits({ owner, repo, base: source, head: 'main' });
+            if (!['ahead', 'identical'].includes(ancestry.data.status)) throw new Error('selected source commit is not contained in main');
+            const sourceFile = await github.rest.repos.getContent({ owner, repo, path: 'src/NativeLib.php', ref: source });
+            if (Array.isArray(sourceFile.data) || sourceFile.data.type !== 'file') throw new Error('NativeLib.php is missing at the release source');
+            const body = Buffer.from(sourceFile.data.content, 'base64').toString('utf8');
+            const match = body.match(/public const LIB_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
+            if (!match) throw new Error('NativeLib::LIB_VERSION must be a stable three-part version');
+            const version = match[1];
+            if (release) {
+              const tag = context.ref.replace(/^refs\/tags\//, '');
+              if (!/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(tag)) throw new Error(`refusing non-release tag ${tag}`);
+              if (tag !== `v${version}`) throw new Error(`tag ${tag} does not match NativeLib version ${version}`);
+              const tagged = await github.rest.repos.getCommit({ owner, repo, ref: tag });
+              if (tagged.data.sha !== source) throw new Error('tag does not resolve to the event commit');
+            }
+            const workflow = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: 'ci.yml' });
+            const runData = await github.paginate(github.rest.actions.listWorkflowRuns, { owner, repo, workflow_id: workflow.data.id, head_sha: source, per_page: 100 });
+            const verified = runData.some(run => run.head_sha === source && run.event === 'push' && run.head_branch === 'main' && run.status === 'completed' && run.conclusion === 'success');
+            if (!verified) throw new Error('exact source commit has no successful completed push run of ci.yml');
+            core.setOutput('source-ref', source);
+            core.setOutput('version', version);
+            core.info(`Verified ${source} (${version})${release ? ' for release' : ' for non-publishing rehearsal'}`);
+
   build-native:
+    needs: [validate-source]
     uses: ./.github/workflows/native-distribution.yml
     with:
-      source-ref: ${{ github.sha }}
+      source-ref: ${{ needs.validate-source.outputs.source-ref }}
+
+  composer-dist:
+    name: Build exact Composer dist ZIP
+    needs: [validate-source]
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Create and verify ZIP against the exact Git tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/create_composer_dist.py "$RUNNER_TEMP/composer-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist/
+          if-no-files-found: error
+
+  composer-consumer:
+    name: Isolated Composer dist consumers
+    needs: [validate-source, composer-dist, build-native]
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: ffi, json
+          ini-values: ffi.enable=1
+          tools: composer:v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-distribution-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/native-linux-amd64
+      - name: Verify copied ZIP installs without checkout fallback, in pure and native mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/check_composer_dist_consumer.py \
+            "$RUNNER_TEMP/composer-dist" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so.NOTICE.manifest.json"
 
   release:
-    name: Publish
-    needs: [build-native]
+    name: Publish verified six-platform release
+    needs: [validate-source, build-native, composer-dist, composer-consumer]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: native-distribution-*
-          path: artifacts
+          path: ${{ runner.temp }}/native-distribution
           merge-multiple: true
-
-      - name: List artifacts
-        run: ls -la artifacts/
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject incomplete or unverified publication inputs
+        shell: bash
+        env:
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+        run: |
+          set -euo pipefail
+          python -I scripts/check_release_artifacts.py \
+            "$RUNNER_TEMP/native-distribution" \
+            "$RUNNER_TEMP/composer-dist" \
+            "$SOURCE_REF"
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: artifacts/*
+          files: |
+            ${{ runner.temp }}/native-distribution/*
+            ${{ runner.temp }}/composer-dist/*.zip
+            ${{ runner.temp }}/composer-dist/*.dist.json
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+  rehearsal:
+    name: Non-publishing release rehearsal
+    needs: [validate-source, build-native, composer-dist, composer-consumer]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-distribution-*
+          path: ${{ runner.temp }}/native-distribution
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate all six assets and Composer dist without publication
+        shell: bash
+        env:
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+        run: |
+          set -euo pipefail
+          python -I scripts/check_release_artifacts.py \
+            "$RUNNER_TEMP/native-distribution" \
+            "$RUNNER_TEMP/composer-dist" \
+            "$SOURCE_REF"
+          echo 'Release rehearsal succeeded; no release or package publication was performed.'
