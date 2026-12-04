@@ -1,49 +1,375 @@
 name: Release
 
+# Publication is ONLY possible through this explicit, trusted
+# workflow_dispatch path: a maintainer dispatches on the trusted main
+# ref (enforced by THIS tracked workflow's validator and the release
+# job's `github.ref == 'refs/heads/main'` condition) with (a) the EXACT
+# verified 40-hex source commit SHA, (b) the EXACT release tag to
+# publish, and (c) EXPLICIT publication authorization: the `publish`
+# boolean input defaults to FALSE, so every dispatch is a non-publishing
+# dry-run rehearsal unless publication is separately, explicitly
+# requested. Tag selection and publication authorization are INDEPENDENT
+# inputs: publish=true without a nonempty release-tag is refused, and a
+# tag without publish=true never publishes. The tag is always queried as
+# refs/tags/<tag> and rechecked immediately before the publisher step,
+# which pins target_commitish to the exact validated source SHA — if the
+# tag moved after validation, the pre-publish recheck fails closed.
+# HONEST LIMITS OF THE RECHECK: it narrows the mutable-tag TOCTOU window
+# but does NOT atomically lock the tag, and target_commitish does NOT
+# pin an ALREADY-EXISTING tag. Durable race protection requires an
+# EXTERNAL, admin-level setting (repository ruleset / tag protection
+# rules), which is NOT configured or asserted by any tracked file here.
+# Tag pushes NEVER trigger this workflow; the release job runs only for
+# an explicit dispatch whose publish=true input AND release-tag input
+# survive validation. REPOSITORY-ONLY BOUNDARY (never describe this as
+# fixed): an OLD workflow version pinned to an older commit can still
+# carry a `push: tags` trigger — a FUTURE tag on that older commit may
+# then trigger that historical workflow and initiate a tag/release on
+# that commit. Preventing that requires an external, admin-level action
+# (repository ruleset / tag protection rules, or disabling/deleting the
+# old workflow), which cannot be configured from tracked files in this
+# repository. The same applies to GitHub branch protection on main: it
+# is an external, admin-level repository setting that is NOT asserted or
+# proven by tracked files — only the tracked workflow's own ref check is
+# guaranteed here.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      source-ref:
+        description: Exact 40-hex commit SHA on main with a successful PHP CI run
+        required: true
+        type: string
+      release-tag:
+        description: Exact vMAJOR.MINOR.PATCH tag to publish (must resolve to source-ref); leave EMPTY for a non-publishing rehearsal
+        required: false
+        type: string
+        default: ''
+      publish:
+        description: Explicit publication authorization (false = dry-run rehearsal; true also requires the exact release-tag)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-
-env:
-  CARGO_TERM_COLOR: always
+  contents: read
+  actions: read
 
 jobs:
-  # ------------------------------------------------------------------
-  # Cross-compile the cdylib for six platforms. Each job uploads a
-  # single asset named the way NativeLoader expects.
-  # ------------------------------------------------------------------
+  validate-source:
+    name: Verify release source
+    runs-on: ubuntu-latest
+    outputs:
+      source-ref: ${{ steps.verify.outputs.source-ref }}
+      version: ${{ steps.verify.outputs.version }}
+      release-tag: ${{ steps.verify.outputs.release-tag }}
+      publish: ${{ steps.verify.outputs.publish }}
+    steps:
+      # The pure validator module comes from the IMMUTABLE event commit of
+      # this dispatch: github.sha is pinned by GitHub to the exact commit
+      # the workflow was dispatched on (the tracked workflow itself
+      # enforces that this dispatch is refs/heads/main; actual GitHub
+      # branch protection on main is an external, untracked setting), so
+      # the helper is NEVER loaded from a movable ref. The checkout never
+      # persists credentials.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact source SHA, main ancestry, version, release tag and successful CI
+        id: verify
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const validator = require(process.cwd() + '/scripts/release_source_validation.cjs');
+            const { owner, repo } = context.repo;
+            // TRUSTED DISPATCH GUARD: refuse unless this exact run was
+            // dispatched on refs/heads/main. An arbitrary-branch dispatch
+            // fails here, so no publication can ever follow. This is a
+            // tracked-file guard only — it does not configure or assert
+            // GitHub branch-protection admin settings.
+            validator.requireTrustedDispatchRef(context.ref);
+            const source = validator.normalizeSourceRef(context.payload.inputs?.['source-ref'] || '');
+            // ONE immutable orchestration decision, normalized EXACTLY
+            // once here: publish accepts boolean true or the string
+            // 'true', and the release-tag is the EXACT RAW input — it is
+            // never trim-normalized or coerced, so a padded or otherwise
+            // non-exact tag is carried verbatim and refused by
+            // validateReleaseTag below, before any build job starts.
+            // Downstream jobs consume only this job's validated outputs.
+            const decision = validator.resolveDispatchDecision(
+              context.payload.inputs?.['publish'],
+              context.payload.inputs?.['release-tag'],
+            );
+            const publish = decision.publish;
+            const requestedTag = decision.releaseTag;
+            const commit = await github.rest.repos.getCommit({ owner, repo, ref: source });
+            if (commit.data.sha !== source) throw new Error('source-ref did not resolve to the exact requested commit');
+            const ancestry = await github.rest.repos.compareCommits({ owner, repo, base: source, head: 'main' });
+            if (!['ahead', 'identical'].includes(ancestry.data.status)) throw new Error('selected source commit is not contained in main');
+            const sourceFile = await github.rest.repos.getContent({ owner, repo, path: 'src/NativeLib.php', ref: source });
+            if (Array.isArray(sourceFile.data) || sourceFile.data.type !== 'file') throw new Error('NativeLib.php is missing at the release source');
+            const body = Buffer.from(sourceFile.data.content, 'base64').toString('utf8');
+            const match = body.match(/public const LIB_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
+            if (!match) throw new Error('NativeLib::LIB_VERSION must be a stable three-part version');
+            const version = validator.requireStableVersion(match[1]);
+            if (requestedTag) {
+              // Publication requires the EXACT release tag supplied by
+              // the dispatch, it must be a stable vMAJOR.MINOR.PATCH
+              // tag matching NativeLib::LIB_VERSION, and the tag must
+              // resolve to the exact selected commit. The tag is always
+              // queried through its explicit refs/tags/<tag> ref.
+              const tag = validator.validateReleaseTag(requestedTag, version);
+              const tagged = await github.rest.repos.getCommit({ owner, repo, ref: validator.releaseTagRef(tag) });
+              if (tagged.data.sha !== source) throw new Error(`release tag ${tag} does not resolve to the exact selected commit ${source}`);
+              validator.requireTagResolvesTo(tag, source, tagged.data.sha);
+              core.setOutput('release-tag', tag);
+            }
+            const workflow = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: 'ci.yml' });
+            const runData = await github.paginate(github.rest.actions.listWorkflowRuns, { owner, repo, workflow_id: workflow.data.id, head_sha: source, per_page: 100 });
+            validator.requireVerifiedRun(runData, source);
+            core.setOutput('source-ref', source);
+            core.setOutput('version', version);
+            core.setOutput('publish', publish ? 'true' : 'false');
+            core.info(`Verified ${source} (${version})${publish ? ` for PUBLICATION of ${requestedTag}` : requestedTag ? ` for a non-publishing validation of ${requestedTag}` : ' for a NON-PUBLISHING rehearsal'}`);
+
   build-native:
+    needs: [validate-source]
     uses: ./.github/workflows/native-distribution.yml
     with:
-      source-ref: ${{ github.sha }}
+      source-ref: ${{ needs.validate-source.outputs.source-ref }}
+
+  composer-dist:
+    name: Build exact Composer dist ZIP
+    needs: [validate-source]
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Create and verify ZIP against the exact Git tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/create_composer_dist.py "$RUNNER_TEMP/composer-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist/
+          if-no-files-found: error
+
+  composer-consumer:
+    name: Isolated Composer dist consumers
+    needs: [validate-source, composer-dist, build-native]
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: ffi, json
+          ini-values: ffi.enable=1
+          tools: composer:v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-distribution-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/native-linux-amd64
+      - name: Verify copied ZIP installs without checkout fallback, in pure and native mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/check_composer_dist_consumer.py \
+            "$RUNNER_TEMP/composer-dist" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so" \
+            "$RUNNER_TEMP/native-linux-amd64/libktav_cabi-linux-amd64.so.NOTICE.manifest.json"
 
   release:
-    name: Publish
-    needs: [build-native]
+    name: Publish verified six-platform release
+    needs: [validate-source, build-native, composer-dist, composer-consumer]
+    # Publication runs ONLY for the validated publish=true decision from
+    # validate-source (never a re-read of the raw inputs.publish) with a
+    # validated nonempty release-tag equal to the raw dispatch tag and a
+    # dispatch context ref of exactly refs/heads/main — publish=true with
+    # a missing or non-exact tag already failed validation before any
+    # build job ran.
+    if: needs.validate-source.outputs.publish == 'true' && needs.validate-source.outputs.release-tag != '' && inputs['release-tag'] == needs.validate-source.outputs.release-tag && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: native-distribution-*
-          path: artifacts
+          path: ${{ runner.temp }}/native-distribution
           merge-multiple: true
-
-      - name: List artifacts
-        run: ls -la artifacts/
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject incomplete or unverified publication inputs
+        shell: bash
+        env:
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+        run: |
+          set -euo pipefail
+          python -I scripts/check_release_artifacts.py \
+            "$RUNNER_TEMP/native-distribution" \
+            "$RUNNER_TEMP/composer-dist" \
+            "$SOURCE_REF"
+      # The late recheck must load the validator helper from the SAME
+      # IMMUTABLE github.sha checkout used by validate-source — never
+      # from the movable release source checkout. The recheck narrows
+      # the mutable-tag TOCTOU window but does NOT atomically lock the
+      # tag; durable race protection requires external tag protection
+      # rules, which are not configured or asserted by tracked files.
+      - name: Check out the immutable dispatch event commit for the validator helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: event-sha
+          persist-credentials: false
+      - name: Recheck the release tag immediately before publication (mutable-tag TOCTOU guard)
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+          LIB_VERSION: ${{ needs.validate-source.outputs.version }}
+        with:
+          script: |
+            const validator = require(process.cwd() + '/event-sha/scripts/release_source_validation.cjs');
+            validator.requireTrustedDispatchRef(context.ref);
+            // Untrusted values are passed ONLY through env (never
+            // interpolated into the script source), then revalidated by
+            // the pure helper before any API call. The tag consumed here
+            // is the VALIDATED release-tag output of validate-source —
+            // never the raw dispatch input.
+            const tag = validator.validateReleaseTag(process.env.RELEASE_TAG, process.env.LIB_VERSION);
+            const source = process.env.SOURCE_REF;
+            const tagged = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: validator.releaseTagRef(tag) });
+            // Fail closed if the tag moved after validation. This
+            // catches only moves that happened BEFORE this query; it
+            // cannot prevent movement after the final query, and
+            // target_commitish does not lock an existing tag — durable
+            // protection is external (tag protection rules).
+            validator.requireTagResolvesTo(tag, source, tagged.data.sha);
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: artifacts/*
+          # Pin the release to the EXACT validated dispatch tag — never
+          # to the branch ref this workflow was dispatched from — and
+          # pin target_commitish to the EXACT validated source SHA.
+          tag_name: ${{ needs.validate-source.outputs.release-tag }}
+          target_commitish: ${{ needs.validate-source.outputs.source-ref }}
+          files: |
+            ${{ runner.temp }}/native-distribution/*
+            ${{ runner.temp }}/composer-dist/*.zip
+            ${{ runner.temp }}/composer-dist/*.dist.json
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+  rehearsal:
+    name: Non-publishing release rehearsal
+    needs: [validate-source, build-native, composer-dist, composer-consumer]
+    # Dry-run unless validate-source produced the EXACT validated
+    # publish=true decision: every other dispatch (including publish
+    # inputs in any other representation) rehearses without publishing.
+    # publish=true with a missing or non-exact tag never reaches either
+    # job: validate-source refused it before any build started.
+    if: needs.validate-source.outputs.publish != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source-ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-distribution-*
+          path: ${{ runner.temp }}/native-distribution
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: composer-dist
+          path: ${{ runner.temp }}/composer-dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate all six assets and Composer dist without publication
+        shell: bash
+        env:
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+        run: |
+          set -euo pipefail
+          python -I scripts/check_release_artifacts.py \
+            "$RUNNER_TEMP/native-distribution" \
+            "$RUNNER_TEMP/composer-dist" \
+            "$SOURCE_REF"
+      # NO-WRITE late tag check: when a release-tag was supplied (a
+      # non-publishing tagged dry-run), the rehearsal rechecks it too,
+      # loading the validator from the same immutable github.sha
+      # checkout as validate-source. The job inherits the read-only
+      # top-level permissions, so this check can never write. Like the
+      # publication recheck, this narrows TOCTOU but does not lock the
+      # tag; race protection needs external tag protection rules.
+      - name: Check out the immutable dispatch event commit for the validator helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: event-sha
+          persist-credentials: false
+      - name: Recheck a supplied release tag without publication (no-write late tag check)
+        if: needs.validate-source.outputs.release-tag != ''
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}
+          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
+          LIB_VERSION: ${{ needs.validate-source.outputs.version }}
+        with:
+          script: |
+            const validator = require(process.cwd() + '/event-sha/scripts/release_source_validation.cjs');
+            validator.requireTrustedDispatchRef(context.ref);
+            // Untrusted values are passed ONLY through env (never
+            // interpolated into the script source), then revalidated by
+            // the pure helper before any API call.
+            const tag = validator.validateReleaseTag(process.env.RELEASE_TAG, process.env.LIB_VERSION);
+            const source = process.env.SOURCE_REF;
+            const tagged = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: validator.releaseTagRef(tag) });
+            // Fail closed if the tag moved after validation. As in the
+            // publication recheck, this catches only moves BEFORE the
+            // query; movement after the final query is not prevented,
+            // target_commitish does not lock an existing tag, and
+            // durable protection is external.
+            validator.requireTagResolvesTo(tag, source, tagged.data.sha);
+      - name: Report the no-write rehearsal result
+        if: needs.validate-source.outputs.release-tag != ''
+        shell: bash
+        run: |
+          echo 'Release rehearsal succeeded; no release or package publication was performed.'
