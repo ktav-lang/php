@@ -33,10 +33,7 @@ def files_exact(directory: Path, wanted: set[str], label: str) -> None:
             raise ValueError(f"{label} contains a non-regular file: {path.name}")
 
 
-def main() -> None:
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: check_release_artifacts.py NATIVE_DIRECTORY COMPOSER_DIRECTORY SOURCE_REF")
-    native_dir, composer_dir, source_ref = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+def validate_release_inputs(native_dir: Path, composer_dir: Path, source_ref: str) -> dict:
     if SHA.fullmatch(source_ref) is None:
         raise SystemExit("expected an exact source commit SHA")
     if any(path.is_symlink() for path in native_dir.iterdir()):
@@ -102,7 +99,13 @@ def main() -> None:
     entries = {name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)} for name, data in raw_entries.items()}
     if entries != record.get("entries"):
         raise ValueError("Composer ZIP contents differ from its source-tree attestation")
-    print(json.dumps({"source_ref": source_ref, "native_assets": len(TARGETS), "composer_archive": zip_name, "archive_sha256": record["archive_sha256"], "complete": True}, sort_keys=True))
+    return {"source_ref": source_ref, "native_assets": len(TARGETS), "composer_archive": zip_name, "archive_sha256": record["archive_sha256"], "complete": True}
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        raise SystemExit("usage: check_release_artifacts.py NATIVE_DIRECTORY COMPOSER_DIRECTORY SOURCE_REF")
+    print(json.dumps(validate_release_inputs(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]), sort_keys=True))
 
 
 if __name__ == "__main__":

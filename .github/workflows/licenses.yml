@@ -18,6 +18,8 @@ jobs:
         run: |
           ruby ci/check_native_distribution.rb
           python -I -m unittest discover -s ci -p test_native_distribution_contract.py -v
+          python -I -m unittest discover -s ci -p test_check_release_artifacts.py -v
+          python -I -m unittest discover -s ci -p test_create_composer_dist.py -v
       - uses: EmbarkStudios/cargo-deny-action@b66acf5e9fe20f8aba065be86778a8a4c846f902
         with:
           command: check licenses
@@ -31,6 +33,10 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --ignore-scripts
+      # Pure release-validation helpers used by the Release workflow's
+      # trusted dispatch publication path, tested with synthetic inputs.
+      - name: Test the pure release validators (invalid tag / unverified SHA)
+        run: node --test ci/test_release_source_validation.cjs
       - name: Check npm lockfile
         run: |
           node --input-type=module <<'NODE'
