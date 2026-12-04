@@ -34,9 +34,11 @@ jobs:
           node-version: "24"
       - run: npm ci --ignore-scripts
       # Pure release-validation helpers used by the Release workflow's
-      # trusted dispatch publication path, tested with synthetic inputs.
+      # trusted dispatch publication path, tested with synthetic inputs,
+      # plus a CI-only integration test that executes the ACTUAL
+      # validate-source github-script body with a mocked GitHub API.
       - name: Test the pure release validators (invalid tag / unverified SHA)
-        run: node --test ci/test_release_source_validation.cjs
+        run: node --test ci/test_release_source_validation.cjs ci/test_validate_source_workflow.cjs
       - name: Check npm lockfile
         run: |
           node --input-type=module <<'NODE'
