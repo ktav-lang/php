@@ -123,21 +123,34 @@ class NativeDistributionContractTests(unittest.TestCase):
         )
 
     def test_publication_requires_the_validated_dispatch_tag(self):
+        # The exact-match clause alone lives in the release condition;
+        # mutating it must trip the dedicated exact-match guard (the
+        # validated nonempty release-tag clause stays intact, so the
+        # mutation reaches this guard first).
         self.reject(
             ".github/workflows/release.yml",
-            "inputs['release-tag'] != '' && inputs['release-tag'] == needs.validate-source.outputs.release-tag",
+            "inputs['release-tag'] == needs.validate-source.outputs.release-tag",
             "false",
-            "publication must require the exact validated dispatch release tag",
+            "publication must match the dispatch release-tag input to the validated output",
+        )
+
+    def test_publication_requires_the_validated_nonempty_release_tag_output(self):
+        self.reject(
+            ".github/workflows/release.yml",
+            "needs.validate-source.outputs.publish == 'true' && needs.validate-source.outputs.release-tag != ''",
+            "needs.validate-source.outputs.publish == 'true' && true",
+            "publication must require the validated nonempty release-tag output",
         )
 
     def test_publication_requires_explicit_publish_authorization(self):
-        # Dropping publish=true from the release condition must fail the
-        # explicit-authorization guard: dry-run is the default.
+        # Dropping the validated publish=true decision from the release
+        # condition must fail the explicit-authorization guard: dry-run
+        # is the default, and final jobs never re-read raw inputs.publish.
         self.reject(
             ".github/workflows/release.yml",
-            "if: inputs.publish == true && inputs['release-tag'] != ''",
-            "if: inputs['release-tag'] != ''",
-            "publication must require explicit publish=true authorization",
+            "if: needs.validate-source.outputs.publish == 'true' && needs.validate-source.outputs.release-tag != ''",
+            "if: needs.validate-source.outputs.release-tag != ''",
+            "publication must require the validated publish=true decision from validate-source",
         )
 
     def test_publish_input_must_default_to_dry_run(self):
@@ -161,11 +174,29 @@ class NativeDistributionContractTests(unittest.TestCase):
     def test_helper_must_be_checked_out_from_the_immutable_event_sha(self):
         # Loading the validator helper from a movable ref (github.ref)
         # instead of the pinned event commit (github.sha) must fail.
+        # The bare checkout block is now duplicated verbatim in the
+        # release job and the rehearsal job (both event-sha checkouts),
+        # so the mutation is anchored to the release job's UNIQUE
+        # preceding comment lines to keep the anchor count at 1.
         self.reject(
             ".github/workflows/release.yml",
-            "          ref: ${{ github.sha }}\n          persist-credentials: false",
-            "          ref: ${{ github.ref }}\n          persist-credentials: false",
-            "validator helper must be checked out from the immutable dispatch event SHA github.sha",
+            (
+                "      # tag; durable race protection requires external tag protection\n"
+                "      # rules, which are not configured or asserted by tracked files.\n"
+                "      - name: Check out the immutable dispatch event commit for the validator helper\n"
+                "        uses: actions/checkout@v4\n"
+                "        with:\n"
+                "          ref: ${{ github.sha }}\n"
+            ),
+            (
+                "      # tag; durable race protection requires external tag protection\n"
+                "      # rules, which are not configured or asserted by tracked files.\n"
+                "      - name: Check out the immutable dispatch event commit for the validator helper\n"
+                "        uses: actions/checkout@v4\n"
+                "        with:\n"
+                "          ref: ${{ github.ref }}\n"
+            ),
+            "the release recheck must check out the immutable github.sha event commit under event-sha",
         )
 
     def test_publisher_must_pin_target_commitish_to_the_source_sha(self):
@@ -192,7 +223,7 @@ class NativeDistributionContractTests(unittest.TestCase):
                 "      - name: Recheck the release tag immediately before publication (mutable-tag TOCTOU guard)\n"
                 "        uses: actions/github-script@v7\n"
                 "        env:\n"
-                "          RELEASE_TAG: ${{ inputs['release-tag'] }}\n"
+                "          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}\n"
                 "          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}\n"
                 "          LIB_VERSION: ${{ needs.validate-source.outputs.version }}\n"
                 "        with:\n"
@@ -201,11 +232,17 @@ class NativeDistributionContractTests(unittest.TestCase):
                 "            validator.requireTrustedDispatchRef(context.ref);\n"
                 "            // Untrusted values are passed ONLY through env (never\n"
                 "            // interpolated into the script source), then revalidated by\n"
-                "            // the pure helper before any API call.\n"
+                "            // the pure helper before any API call. The tag consumed here\n"
+                "            // is the VALIDATED release-tag output of validate-source —\n"
+                "            // never the raw dispatch input.\n"
                 "            const tag = validator.validateReleaseTag(process.env.RELEASE_TAG, process.env.LIB_VERSION);\n"
                 "            const source = process.env.SOURCE_REF;\n"
                 "            const tagged = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: validator.releaseTagRef(tag) });\n"
-                "            // Fail closed if the tag moved after validation.\n"
+                "            // Fail closed if the tag moved after validation. This\n"
+                "            // catches only moves that happened BEFORE this query; it\n"
+                "            // cannot prevent movement after the final query, and\n"
+                "            // target_commitish does not lock an existing tag — durable\n"
+                "            // protection is external (tag protection rules).\n"
                 "            validator.requireTagResolvesTo(tag, source, tagged.data.sha);"
             ),
             (
@@ -228,7 +265,7 @@ class NativeDistributionContractTests(unittest.TestCase):
                 "(mutable-tag TOCTOU guard)\n"
                 "        uses: actions/github-script@v7\n"
                 "        env:\n"
-                "          RELEASE_TAG: ${{ inputs['release-tag'] }}\n"
+                "          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}\n"
                 "          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}\n"
                 "          LIB_VERSION: ${{ needs.validate-source.outputs.version }}\n"
             ),
@@ -243,14 +280,14 @@ class NativeDistributionContractTests(unittest.TestCase):
             ".github/workflows/release.yml",
             (
                 "(no-write late tag check)\n"
-                "        if: inputs['release-tag'] != ''\n"
+                "        if: needs.validate-source.outputs.release-tag != ''\n"
                 "        uses: actions/github-script@v7\n"
                 "        env:\n"
-                "          RELEASE_TAG: ${{ inputs['release-tag'] }}\n"
+                "          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}\n"
                 "          SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}\n"
                 "          LIB_VERSION: ${{ needs.validate-source.outputs.version }}\n"
             ),
-            "(no-write late tag check)\n        if: inputs['release-tag'] != ''\n        uses: actions/github-script@v7\n",
+            "(no-write late tag check)\n        if: needs.validate-source.outputs.release-tag != ''\n        uses: actions/github-script@v7\n",
             "the rehearsal late tag check must pass the tag, source SHA and version through step env",
         )
 
@@ -265,7 +302,7 @@ class NativeDistributionContractTests(unittest.TestCase):
     def test_release_must_be_pinned_to_the_dispatch_tag(self):
         self.reject(
             ".github/workflows/release.yml",
-            "tag_name: ${{ inputs['release-tag'] }}",
+            "tag_name: ${{ needs.validate-source.outputs.release-tag }}",
             "tag_name: ${{ github.ref_name }}",
             "GitHub Release must be pinned to the exact validated dispatch tag",
         )
@@ -281,9 +318,9 @@ class NativeDistributionContractTests(unittest.TestCase):
     def test_rehearsal_must_run_without_explicit_publish_authorization(self):
         self.reject(
             ".github/workflows/release.yml",
-            "if: inputs.publish != true",
-            "if: inputs.publish == true",
-            "a dispatch without explicit publish=true must run a non-publishing rehearsal",
+            "if: needs.validate-source.outputs.publish != 'true'",
+            "if: needs.validate-source.outputs.publish == 'true'",
+            "a dispatch without the validated publish=true decision must run a non-publishing rehearsal",
         )
 
     def test_consumer_must_require_native_producer(self):

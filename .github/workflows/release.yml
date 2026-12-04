@@ -89,17 +89,19 @@ jobs:
             // GitHub branch-protection admin settings.
             validator.requireTrustedDispatchRef(context.ref);
             const source = validator.normalizeSourceRef(context.payload.inputs?.['source-ref'] || '');
-            const requestedTag = (context.payload.inputs?.['release-tag'] || '').trim();
-            // Workflow-dispatch inputs can arrive as strings via
-            // github.event.inputs even for boolean-typed inputs, so the
-            // publication decision is normalized ONCE here and reused
-            // consistently (publish=true/false in either representation
-            // is accepted; anything else is a dry-run).
-            const rawPublish = context.payload.inputs?.['publish'];
-            const publish = rawPublish === true || rawPublish === 'true';
-            // Independent authorization check: publish=true is refused
-            // outright when no release-tag accompanies it.
-            validator.requirePublishTagPair(publish, requestedTag);
+            // ONE immutable orchestration decision, normalized EXACTLY
+            // once here: publish accepts boolean true or the string
+            // 'true', and the release-tag is the EXACT RAW input — it is
+            // never trim-normalized or coerced, so a padded or otherwise
+            // non-exact tag is carried verbatim and refused by
+            // validateReleaseTag below, before any build job starts.
+            // Downstream jobs consume only this job's validated outputs.
+            const decision = validator.resolveDispatchDecision(
+              context.payload.inputs?.['publish'],
+              context.payload.inputs?.['release-tag'],
+            );
+            const publish = decision.publish;
+            const requestedTag = decision.releaseTag;
             const commit = await github.rest.repos.getCommit({ owner, repo, ref: source });
             if (commit.data.sha !== source) throw new Error('source-ref did not resolve to the exact requested commit');
             const ancestry = await github.rest.repos.compareCommits({ owner, repo, base: source, head: 'main' });
@@ -205,12 +207,13 @@ jobs:
   release:
     name: Publish verified six-platform release
     needs: [validate-source, build-native, composer-dist, composer-consumer]
-    # Publication runs ONLY for an explicit dispatch with publish=true,
-    # a supplied release tag equal to the validated output, and a
-    # dispatch context ref of exactly refs/heads/main — a mutated input,
-    # missing authorization, or an arbitrary-branch dispatch can never
-    # publish (belt-and-braces with the validate-source guard).
-    if: inputs.publish == true && inputs['release-tag'] != '' && inputs['release-tag'] == needs.validate-source.outputs.release-tag && github.ref == 'refs/heads/main'
+    # Publication runs ONLY for the validated publish=true decision from
+    # validate-source (never a re-read of the raw inputs.publish) with a
+    # validated nonempty release-tag equal to the raw dispatch tag and a
+    # dispatch context ref of exactly refs/heads/main — publish=true with
+    # a missing or non-exact tag already failed validation before any
+    # build job ran.
+    if: needs.validate-source.outputs.publish == 'true' && needs.validate-source.outputs.release-tag != '' && inputs['release-tag'] == needs.validate-source.outputs.release-tag && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -256,7 +259,7 @@ jobs:
       - name: Recheck the release tag immediately before publication (mutable-tag TOCTOU guard)
         uses: actions/github-script@v7
         env:
-          RELEASE_TAG: ${{ inputs['release-tag'] }}
+          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}
           SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
           LIB_VERSION: ${{ needs.validate-source.outputs.version }}
         with:
@@ -265,11 +268,17 @@ jobs:
             validator.requireTrustedDispatchRef(context.ref);
             // Untrusted values are passed ONLY through env (never
             // interpolated into the script source), then revalidated by
-            // the pure helper before any API call.
+            // the pure helper before any API call. The tag consumed here
+            // is the VALIDATED release-tag output of validate-source —
+            // never the raw dispatch input.
             const tag = validator.validateReleaseTag(process.env.RELEASE_TAG, process.env.LIB_VERSION);
             const source = process.env.SOURCE_REF;
             const tagged = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: validator.releaseTagRef(tag) });
-            // Fail closed if the tag moved after validation.
+            // Fail closed if the tag moved after validation. This
+            // catches only moves that happened BEFORE this query; it
+            // cannot prevent movement after the final query, and
+            // target_commitish does not lock an existing tag — durable
+            // protection is external (tag protection rules).
             validator.requireTagResolvesTo(tag, source, tagged.data.sha);
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@v3
@@ -277,7 +286,7 @@ jobs:
           # Pin the release to the EXACT validated dispatch tag — never
           # to the branch ref this workflow was dispatched from — and
           # pin target_commitish to the EXACT validated source SHA.
-          tag_name: ${{ inputs['release-tag'] }}
+          tag_name: ${{ needs.validate-source.outputs.release-tag }}
           target_commitish: ${{ needs.validate-source.outputs.source-ref }}
           files: |
             ${{ runner.temp }}/native-distribution/*
@@ -289,11 +298,12 @@ jobs:
   rehearsal:
     name: Non-publishing release rehearsal
     needs: [validate-source, build-native, composer-dist, composer-consumer]
-    # Dry-run by default: every dispatch without explicit publish=true
-    # (including a blank tag with publish=false) rehearses without
-    # publishing. publish=true without a tag is already refused in
-    # validate-source.
-    if: inputs.publish != true
+    # Dry-run unless validate-source produced the EXACT validated
+    # publish=true decision: every other dispatch (including publish
+    # inputs in any other representation) rehearses without publishing.
+    # publish=true with a missing or non-exact tag never reaches either
+    # job: validate-source refused it before any build started.
+    if: needs.validate-source.outputs.publish != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -336,10 +346,10 @@ jobs:
           path: event-sha
           persist-credentials: false
       - name: Recheck a supplied release tag without publication (no-write late tag check)
-        if: inputs['release-tag'] != ''
+        if: needs.validate-source.outputs.release-tag != ''
         uses: actions/github-script@v7
         env:
-          RELEASE_TAG: ${{ inputs['release-tag'] }}
+          RELEASE_TAG: ${{ needs.validate-source.outputs.release-tag }}
           SOURCE_REF: ${{ needs.validate-source.outputs.source-ref }}
           LIB_VERSION: ${{ needs.validate-source.outputs.version }}
         with:
@@ -352,10 +362,14 @@ jobs:
             const tag = validator.validateReleaseTag(process.env.RELEASE_TAG, process.env.LIB_VERSION);
             const source = process.env.SOURCE_REF;
             const tagged = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: validator.releaseTagRef(tag) });
-            // Fail closed if the tag moved after validation.
+            // Fail closed if the tag moved after validation. As in the
+            // publication recheck, this catches only moves BEFORE the
+            // query; movement after the final query is not prevented,
+            // target_commitish does not lock an existing tag, and
+            // durable protection is external.
             validator.requireTagResolvesTo(tag, source, tagged.data.sha);
       - name: Report the no-write rehearsal result
-        if: inputs['release-tag'] != ''
+        if: needs.validate-source.outputs.release-tag != ''
         shell: bash
         run: |
           echo 'Release rehearsal succeeded; no release or package publication was performed.'

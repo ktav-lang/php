@@ -83,19 +83,21 @@ def main() -> None:
         ("ci.yml", "PHP CI run is not required"),
         ("requireVerifiedRun", "successful CI is not required"),
         ("validateReleaseTag", "tag syntax and NativeLib version binding are not validated"),
-        ("requirePublishTagPair", "explicit publish authorization is not validated against the release tag"),
         ("releaseTagRef(tag)", "release tag must be queried through its explicit refs/tags/<tag> ref"),
         ("requireTagResolvesTo", "the tag must be rechecked against the exact source commit"),
         ("tagged.data.sha !== source", "release tag must resolve to the exact selected commit"),
         ("requireTrustedDispatchRef(context.ref)", "dispatch context ref is not checked against the trusted release ref by the release validator"),
         # Dispatch inputs can arrive as strings via github.event.inputs;
         # the publication decision must be normalized once and reused.
-        ("rawPublish === true || rawPublish === 'true'", "publish input must be normalized from the string-or-boolean dispatch input"),
+        # The publication decision must be normalized exactly once by
+        # the pure validator module's resolveDispatchDecision helper.
+        ("resolveDispatchDecision(", "validate-source must normalize the dispatch decision through the pure validator's resolveDispatchDecision"),
     ):
         require(expected in script, message)
     # The pure validator module the workflow requires is guarded too, so
     # weakening the module alone cannot relax publication validation.
     validator_core = read("scripts/release_source_validation.cjs")
+    require("requirePublishTagPair(" in validator_core, "explicit publish authorization is not validated against the release tag")
     for expected, message in (
         ("v(0|[1-9][0-9]*)", "tag syntax is not restricted to stable vMAJOR.MINOR.PATCH"),
         ("`v${version}`", "tag and NativeLib version are not matched"),
@@ -113,13 +115,15 @@ def main() -> None:
     release_job = jobs["release"]
     require(set(release_job.get("needs", [])) == {"validate-source", "build-native", "composer-dist", "composer-consumer"}, "release is missing source, ZIP, native producer or dist consumer gate")
     release_if = release_job.get("if", "")
-    require("inputs.publish == true" in release_if, "publication must require explicit publish=true authorization")
-    require("inputs['release-tag'] != ''" in release_if, "publication must require the exact validated dispatch release tag")
+    require("needs.validate-source.outputs.publish == 'true'" in release_if, "publication must require the validated publish=true decision from validate-source")
+    require("inputs.publish" not in release_if, "publication must consume the validated publish output of validate-source, never the raw inputs.publish")
+    require("needs.validate-source.outputs.release-tag != ''" in release_if, "publication must require the validated nonempty release-tag output")
+    require("inputs['release-tag'] != ''" not in release_if, "publication must consume the validated release-tag output of validate-source, never the raw input")
     require("inputs['release-tag'] == needs.validate-source.outputs.release-tag" in release_if, "publication must match the dispatch release-tag input to the validated output")
     require("github.ref == 'refs/heads/main'" in release_if, "publication job must be pinned to the trusted dispatch ref refs/heads/main by its workflow condition")
     require(any(step.get("uses", "").startswith("softprops/action-gh-release@") for step in release_job["steps"]), "GitHub Release publisher is missing")
     publisher = next((step for step in release_job["steps"] if step.get("uses", "").startswith("softprops/action-gh-release@")), None)
-    require(publisher is not None and (publisher.get("with", {}) or {}).get("tag_name") == "${{ inputs['release-tag'] }}", "GitHub Release must be pinned to the exact validated dispatch tag")
+    require(publisher is not None and (publisher.get("with", {}) or {}).get("tag_name") == "${{ needs.validate-source.outputs.release-tag }}", "GitHub Release must be pinned to the exact validated dispatch tag")
     require(publisher is not None and (publisher.get("with", {}) or {}).get("target_commitish") == "${{ needs.validate-source.outputs.source-ref }}", "GitHub Release target_commitish must be pinned to the exact validated source SHA")
     # The mutable-tag TOCTOU recheck must run immediately before the
     # publisher: if the tag moved after validation, publication fails.
@@ -166,7 +170,8 @@ def main() -> None:
 
     rehearsal = jobs["rehearsal"]
     require(set(rehearsal.get("needs", [])) == {"validate-source", "build-native", "composer-dist", "composer-consumer"}, "rehearsal must mirror the exact release dependency gate")
-    require(rehearsal.get("if") == "inputs.publish != true", "a dispatch without explicit publish=true must run a non-publishing rehearsal")
+    require(rehearsal.get("if") == "needs.validate-source.outputs.publish != 'true'", "a dispatch without the validated publish=true decision must run a non-publishing rehearsal")
+    require("inputs.publish" not in (rehearsal.get("if") or ""), "the rehearsal must consume the validated publish output of validate-source, never the raw inputs.publish")
     require(any("check_release_artifacts.py" in step.get("run", "") for step in rehearsal["steps"]), "rehearsal must check all release artifacts")
     require(not any(step.get("uses", "").startswith("softprops/action-gh-release@") for step in rehearsal["steps"]), "rehearsal must not publish a GitHub Release")
     require(not any("composer publish" in step.get("run", "").lower() for step in rehearsal["steps"]), "rehearsal must not publish a Composer package")
@@ -195,7 +200,7 @@ def main() -> None:
         (rehearsal_recheck.get("with", {}) or {}).get("script", "").startswith("const validator = require(process.cwd() + '/event-sha/scripts/release_source_validation.cjs');"),
         "the rehearsal late tag check must load the validator from the immutable github.sha event checkout",
     )
-    require("inputs['release-tag'] != ''" in (rehearsal_recheck.get("if", "") or ""), "the rehearsal late tag check must run only when a release-tag was supplied")
+    require("needs.validate-source.outputs.release-tag != ''" in (rehearsal_recheck.get("if", "") or ""), "the rehearsal late tag check must run only when the validated release-tag output was supplied")
     rehearsal_recheck_env = rehearsal_recheck.get("env", {}) or {}
     require({"RELEASE_TAG", "SOURCE_REF", "LIB_VERSION"}.issubset(rehearsal_recheck_env), "the rehearsal late tag check must pass the tag, source SHA and version through step env")
     rehearsal_recheck_script = (rehearsal_recheck.get("with", {}) or {}).get("script", "")

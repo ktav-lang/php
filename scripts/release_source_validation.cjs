@@ -14,8 +14,12 @@
 // SHA / missing successful CI run).
 
 const SOURCE_REF_RE = /^[0-9a-f]{40}$/;
-const RELEASE_TAG_RE = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const STABLE_VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const RELEASE_TAG_RE = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?![\s\S])/;
+// Exact stable-version policy: every component is (0|[1-9][0-9]*), so a
+// leading-zero component such as 01.2.3 is rejected — the version parser
+// must stay consistent with the exact stable vMAJOR.MINOR.PATCH tag
+// policy enforced by RELEASE_TAG_RE.
+const STABLE_VERSION_RE = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?![\s\S])/;
 
 // Trusted dispatch rule: the workflow may only run its publication path
 // when it was dispatched on EXACTLY refs/heads/main. No other branch is
@@ -63,6 +67,23 @@ function requirePublishTagPair(publish, tag) {
     throw new Error('publish=true requires a nonempty release-tag; refusing publication without one');
   }
   return true;
+}
+
+// ONE immutable orchestration decision for the dispatch: the publish
+// decision is normalized exactly once (boolean true or the string
+// 'true'; anything else is a dry-run) and the release-tag is consumed
+// EXACTLY as supplied — it is NEVER trim-normalized or otherwise
+// coerced, so a whitespace-padded or otherwise non-exact tag input is
+// carried through verbatim and refused by validateReleaseTag /
+// releaseTagRef downstream instead of silently becoming a valid tag.
+// publish=true with a missing (empty) tag is refused here, before any
+// build job can start. The returned object is frozen: downstream jobs
+// must consume this single decision, never re-read raw inputs.
+function resolveDispatchDecision(rawPublish, rawTag) {
+  const publish = rawPublish === true || rawPublish === 'true';
+  const releaseTag = typeof rawTag === 'string' ? rawTag : '';
+  requirePublishTagPair(publish, releaseTag);
+  return Object.freeze({ publish, releaseTag });
 }
 
 // Mutable-tag TOCTOU defense: the tag is ALWAYS queried through its
@@ -120,6 +141,7 @@ module.exports = {
   normalizeSourceRef,
   requireStableVersion,
   requirePublishTagPair,
+  resolveDispatchDecision,
   releaseTagRef,
   requireTagResolvesTo,
   validateReleaseTag,

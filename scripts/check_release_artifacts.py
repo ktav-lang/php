@@ -61,7 +61,7 @@ def validate_release_inputs(native_dir: Path, composer_dir: Path, source_ref: st
         raise ValueError("exactly one verified Composer ZIP attestation is required")
     composer_record_path = records[0]
     record = json.loads(composer_record_path.read_text(encoding="utf-8"))
-    record_match = re.fullmatch(r"ktav-lang-ktav-([0-9]+\.[0-9]+\.[0-9]+)\.dist\.json", composer_record_path.name)
+    record_match = re.fullmatch(r"ktav-lang-ktav-((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))\.dist\.json", composer_record_path.name)
     if record_match is None:
         raise ValueError("Composer attestation filename must contain a stable version")
     zip_name = record.get("archive")

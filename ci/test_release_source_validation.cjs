@@ -61,6 +61,8 @@ test('validateReleaseTag refuses invalid tag inputs', () => {
     'V1.2.3', // wrong case
     'v1.2.x',
     'v1.2.3 ',
+    'prefix-v1.2.3', // valid version embedded in garbage prefix
+    'xv0.9.0', // no ^ anchor would accept this
     null,
     undefined,
   ]) {
@@ -188,12 +190,73 @@ test('requirePublishTagPair refuses a non-boolean publish decision', () => {
   }
 });
 
+// ONE immutable orchestration decision: exact actual input forms are
+// exercised (GitHub may deliver boolean-typed inputs as booleans OR as
+// strings), the publish decision is normalized exactly once, and the
+// tag is carried through VERBATIM — never trim-normalized — so a
+// padded or otherwise non-exact tag stays invalid.
+test('resolveDispatchDecision accepts the actual boolean and string publish input forms', () => {
+  // Boolean input form.
+  assert.deepEqual(validator.resolveDispatchDecision(false, ''), { publish: false, releaseTag: '' });
+  assert.deepEqual(validator.resolveDispatchDecision(false, 'v0.9.0'), { publish: false, releaseTag: 'v0.9.0' });
+  assert.deepEqual(validator.resolveDispatchDecision(true, 'v0.9.0'), { publish: true, releaseTag: 'v0.9.0' });
+  // String input form (github.event.inputs delivers booleans as strings).
+  assert.deepEqual(validator.resolveDispatchDecision('true', 'v0.9.0'), { publish: true, releaseTag: 'v0.9.0' });
+  assert.deepEqual(validator.resolveDispatchDecision('false', 'v0.9.0'), { publish: false, releaseTag: 'v0.9.0' });
+  // Any other representation is a dry-run.
+  assert.equal(validator.resolveDispatchDecision(undefined, 'v0.9.0').publish, false);
+  assert.equal(validator.resolveDispatchDecision('TRUE', 'v0.9.0').publish, false);
+  assert.equal(validator.resolveDispatchDecision(1, 'v0.9.0').publish, false);
+  // The decision object is frozen: one immutable decision downstream.
+  const decision = validator.resolveDispatchDecision(true, 'v0.9.0');
+  assert.equal(Object.isFrozen(decision), true);
+});
+
+test('resolveDispatchDecision refuses publish=true with a missing or blank tag', () => {
+  for (const bad of ['', '   ', null, undefined]) {
+    assert.throws(
+      () => validator.resolveDispatchDecision(true, bad),
+      /publish=true requires a nonempty release-tag/,
+      String(bad),
+    );
+  }
+});
+
+// The release-tag input is NEVER trim-normalized: a whitespace-padded
+// tag must survive the decision verbatim and stay invalid downstream.
+test('resolveDispatchDecision carries a padded tag verbatim instead of silently coercing it', () => {
+  const decision = validator.resolveDispatchDecision(false, ' v0.9.0 ');
+  assert.equal(decision.releaseTag, ' v0.9.0 ');
+  // The verbatim padded tag is then refused by the tag validators —
+  // publish=true with a padded tag fails validation before any build.
+  assert.throws(() => validator.validateReleaseTag(decision.releaseTag, '0.9.0'), /refusing non-release tag/);
+  assert.throws(() => validator.releaseTagRef(decision.releaseTag), /refusing non-release tag/);
+  // A non-string tag input cannot smuggle a decision through either.
+  for (const bad of [null, undefined, 42, { tag: 'v0.9.0' }]) {
+    assert.throws(
+      () => validator.resolveDispatchDecision(true, bad),
+      /publish=true requires a nonempty release-tag/,
+      String(bad),
+    );
+  }
+});
+
+test('requireStableVersion rejects leading-zero version components consistently with the exact stable tag policy', () => {
+  assert.equal(validator.STABLE_VERSION_RE.test('0.9.0'), true);
+  assert.equal(validator.STABLE_VERSION_RE.test('10.20.30'), true);
+  // Exact same component grammar as RELEASE_TAG_RE: (0|[1-9][0-9]*).
+  for (const bad of ['01.2.3', '1.02.3', '1.2.03', '00.2.3', '1.2.3a', '1.2.3\n']) {
+    assert.equal(validator.STABLE_VERSION_RE.test(bad), false, bad);
+    assert.throws(() => validator.requireStableVersion(bad), /stable three-part version/, bad);
+  }
+});
+
 // Mutable-tag TOCTOU defense: tags must be queried through the explicit
 // refs/tags/<tag> ref, never a bare short name.
 test('releaseTagRef returns the exact refs/tags/<tag> ref for valid tags only', () => {
   assert.equal(validator.releaseTagRef('v0.9.0'), 'refs/tags/v0.9.0');
   assert.equal(validator.releaseTagRef('v10.20.30'), 'refs/tags/v10.20.30');
-  for (const bad of ['', 'main', '1.2.3', 'v1.2.3-rc1', 'refs/tags/v1.2.3', null, undefined]) {
+  for (const bad of ['', 'main', '1.2.3', 'v1.2.3-rc1', 'v1.2.3\n', 'refs/tags/v1.2.3', null, undefined]) {
     assert.throws(() => validator.releaseTagRef(bad), /refusing non-release tag/, String(bad));
   }
 });

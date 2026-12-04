@@ -116,7 +116,7 @@ def main() -> None:
     record = json.loads(record_path.read_text(encoding="utf-8"))
     version = record.get("version")
     expected_source = os.environ.get("SOURCE_REF", "")
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version or ""):
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version or ""):
         raise ValueError("Composer dist attestation must identify a stable version")
     if not re.fullmatch(r"[0-9a-f]{40}", expected_source) or record.get("source_ref") != expected_source:
         raise ValueError("Composer ZIP is not bound to the selected exact source commit")

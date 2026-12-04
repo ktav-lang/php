@@ -1,12 +1,14 @@
-"""Behavioral tests for the Composer ZIP producer's Git archive binding.
+"""Behavioral tests for the Composer ZIP producer's end-to-end main() path.
 
 No Git repository is ever created or written here (no git init/config/
 add/commit — the operator bans Git writes in CI). Instead, the tests
-mock the read-only `git archive` subprocess response with a synthetic
-tar tree and exercise scripts/create_composer_dist.py's actual producer
-functions against it: the ZIP must be derived from the exact `git
-archive` tree of the pinned revision — never from the working tree —
-and the packaged tree must round-trip byte-identically through the ZIP.
+mock ONLY the read-only `git rev-parse HEAD`, `git status` and
+`git archive` subprocess.check_output responses, patch the SOURCE_REF
+environment and sys.argv, and invoke the ACTUAL
+scripts/create_composer_dist.py main() to a fresh temporary output
+directory. Assertions then run against the real emitted ZIP and the
+real emitted sidecar manifest (digest and source_ref) — the test never
+self-constructs the ZIP or the attestation it asserts on.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -26,7 +29,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from create_composer_dist import git_archive_files, tree_manifest, zip_tree  # noqa: E402
+import create_composer_dist  # noqa: E402
 
 COMMIT_FILES = {
     "composer.json": (b'{"name": "ktav-lang/ktav"}\n', 0o644),
@@ -36,6 +39,7 @@ COMMIT_FILES = {
 
 REVISION = "b" * 40
 OTHER_REVISION = "c" * 40
+VERSION = "0.9.0"
 
 
 def synthetic_tar(revision: str) -> bytes:
@@ -58,106 +62,163 @@ def synthetic_tar(revision: str) -> bytes:
     return buffer.getvalue()
 
 
-class GitArchiveProducerTest(unittest.TestCase):
+def fake_check_output(args, **_kwargs):
+    """Read-only git subprocess stand-in: rev-parse HEAD, status, archive.
+
+    Any other command (in particular any git WRITE command) fails the
+    test immediately.
+    """
+    if args[:3] == ["git", "rev-parse", "HEAD"]:
+        return REVISION + "\n"
+    if args[:2] == ["git", "status"]:
+        return ""
+    if args[:2] == ["git", "archive"]:
+        return synthetic_tar(args[-1])
+    raise AssertionError(f"forbidden subprocess call: {args}")
+
+
+class ComposerDistMainTest(unittest.TestCase):
     def setUp(self):
-        # A plain (non-repository) scratch directory plays the role of the
-        # checkout; a dirty working tree inside it must be irrelevant.
         self._temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self._temporary.cleanup)
-        self.root = Path(self._temporary.name)
+        self.output = Path(self._temporary.name) / "composer-dist"
 
-    def _archive(self, revision: str):
-        return git_archive_files(self.root, revision)
+    def _run_main(self, source_ref: str = REVISION, status_output: str = "") -> str:
+        """Invoke the ACTUAL main() with mocked read-only git subprocesses.
 
-    def _dirty_working_tree(self) -> None:
-        # Diverge the "working tree" from the archived tree: the mocked
-        # git archive must be the only source of packaged content.
-        (self.root / "src/NativeLib.php").parent.mkdir(parents=True, exist_ok=True)
-        (self.root / "src/NativeLib.php").write_bytes(
-            b"<?php declare(strict_types=1); // DIRTY working-tree content\n"
-        )
-        (self.root / "src/Untracked.php").write_bytes(b"<?php // untracked\n")
+        Returns the script's stdout (its emitted JSON summary line).
+        """
+        def check_output(args, **kwargs):
+            if args[:2] == ["git", "status"]:
+                return status_output
+            return fake_check_output(args, **kwargs)
 
-    def test_producer_reads_the_exact_mocked_archive_tree(self):
-        self._dirty_working_tree()
-        with unittest.mock.patch(
-            "subprocess.check_output",
-            return_value=synthetic_tar(REVISION),
-        ) as archive:
-            files = self._archive(REVISION)
-        self.assertEqual({name for name, (_data, _mode) in files.items()}, set(COMMIT_FILES))
-        for name, (data, _mode) in COMMIT_FILES.items():
-            self.assertEqual(files[name][0], data, name)
-        # Exact read-only producer command, exact pinned revision, exact checkout cwd.
-        archive.assert_called_once_with(
-            ["git", "archive", "--format=tar", REVISION], cwd=self.root
-        )
+        stdout = io.StringIO()
+        with unittest.mock.patch("subprocess.check_output", side_effect=check_output), \
+             unittest.mock.patch.dict(os.environ, {"SOURCE_REF": source_ref}), \
+             unittest.mock.patch.object(sys, "argv", ["create_composer_dist.py", str(self.output)]), \
+             unittest.mock.patch("sys.stdout", stdout):
+            create_composer_dist.main()
+        return stdout.getvalue()
 
-    def test_producer_ignores_a_dirty_working_tree(self):
-        self._dirty_working_tree()
-        with unittest.mock.patch(
-            "subprocess.check_output", return_value=synthetic_tar(REVISION)
-        ):
-            files = self._archive(REVISION)
-        self.assertEqual(files["src/NativeLib.php"][0], COMMIT_FILES["src/NativeLib.php"][0])
-        self.assertNotIn("src/Untracked.php", files)
+    def _archive_path(self) -> Path:
+        return self.output / f"ktav-lang-ktav-{VERSION}.zip"
 
-    def test_packaged_zip_round_trips_to_the_mocked_archive_tree(self):
-        self._dirty_working_tree()
-        with unittest.mock.patch(
-            "subprocess.check_output", return_value=synthetic_tar(REVISION)
-        ):
-            files = self._archive(REVISION)
-        archive_path = self.root / "dist.zip"
-        with zipfile.ZipFile(archive_path, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
-            for name, (data, mode) in sorted(files.items()):
-                item = zipfile.ZipInfo(name)
-                item.compress_type = zipfile.ZIP_DEFLATED
-                item.external_attr = (stat.S_IFREG | mode) << 16
-                bundle.writestr(item, data)
-        self.assertEqual(zip_tree(archive_path), tree_manifest(files))
-        manifest = tree_manifest(files)
+    def test_main_emits_zip_and_sidecar_manifest_from_the_exact_archive_tree(self):
+        summary = json.loads(self._run_main())
+        archive_path = self._archive_path()
+        sidecar_path = self.output / f"ktav-lang-ktav-{VERSION}.dist.json"
+        self.assertTrue(archive_path.is_file())
+        self.assertTrue(sidecar_path.is_file())
+        self.assertEqual(sorted(p.name for p in self.output.iterdir()), sorted([archive_path.name, sidecar_path.name]))
+
+        # The REAL emitted ZIP carries exactly the mocked `git archive`
+        # tree, byte-for-byte, with the archived file modes.
+        with zipfile.ZipFile(archive_path) as bundle:
+            names = sorted(item.filename for item in bundle.infolist() if not item.is_dir())
+            self.assertEqual(names, sorted(COMMIT_FILES))
+            for name, (data, mode) in COMMIT_FILES.items():
+                self.assertEqual(bundle.read(name), data, name)
+                entry_mode = stat.S_IMODE(next(i for i in bundle.infolist() if i.filename == name).external_attr >> 16)
+                self.assertEqual(entry_mode, mode, name)
+
+        # The REAL emitted sidecar manifest attests the pinned source_ref,
+        # the real ZIP digest and the real packaged tree digest.
+        record = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        self.assertEqual(record["source_ref"], REVISION)
+        self.assertEqual(record["version"], VERSION)
+        self.assertEqual(record["archive"], archive_path.name)
+        self.assertEqual(record["archive_sha256"], hashlib.sha256(archive_path.read_bytes()).hexdigest())
         self.assertEqual(
-            manifest["src/NativeLib.php"]["sha256"],
-            hashlib.sha256(COMMIT_FILES["src/NativeLib.php"][0]).hexdigest(),
+            record["tree_sha256"],
+            hashlib.sha256(
+                json.dumps(record["entries"], sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
         )
+        for name, (data, _mode) in COMMIT_FILES.items():
+            self.assertEqual(record["entries"][name]["sha256"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(record["entries"][name]["bytes"], len(data))
+        # The printed summary agrees with the emitted artifacts.
+        self.assertEqual(summary["source_ref"], REVISION)
+        self.assertEqual(summary["archive"], archive_path.name)
+        self.assertEqual(summary["archive_sha256"], record["archive_sha256"])
+        self.assertEqual(summary["entries"], len(COMMIT_FILES))
 
-    def test_unknown_revision_fails_closed(self):
-        with unittest.mock.patch(
-            "subprocess.check_output",
-            side_effect=lambda args, **_kw: synthetic_tar(args[-1]),
-        ):
+    def test_main_refuses_a_dirty_or_untracked_checkout(self):
+        dirty = " M src/NativeLib.php\n?? src/Untracked.php\n"
+        with self.assertRaises(SystemExit):
+            self._run_main(status_output=dirty)
+        self.assertFalse(self.output.exists())
+
+    def test_main_refuses_when_head_differs_from_source_ref(self):
+        def wrong_head(args, **_kwargs):
+            if args[:3] == ["git", "rev-parse", "HEAD"]:
+                return OTHER_REVISION + "\n"
+            return fake_check_output(args, **_kwargs)
+
+        with unittest.mock.patch("subprocess.check_output", side_effect=wrong_head), \
+             unittest.mock.patch.dict(os.environ, {"SOURCE_REF": REVISION}), \
+             unittest.mock.patch.object(sys, "argv", ["create_composer_dist.py", str(self.output)]):
+            with self.assertRaises(SystemExit):
+                create_composer_dist.main()
+        self.assertFalse(self.output.exists())
+
+    def test_main_fails_closed_on_an_unknown_revision(self):
+        # An unknown revision cannot be archived: HEAD is mocked to equal
+        # the requested (unknown) revision so the HEAD/SOURCE_REF match
+        # passes, and only the read-only `git archive` rejects the ref —
+        # main() must propagate that failure instead of packaging
+        # anything.
+        def unknown_head(args, **_kwargs):
+            if args[:3] == ["git", "rev-parse", "HEAD"]:
+                return "0" * 40 + "\n"
+            return fake_check_output(args, **_kwargs)
+
+        with unittest.mock.patch("subprocess.check_output", side_effect=unknown_head), \
+             unittest.mock.patch.dict(os.environ, {"SOURCE_REF": "0" * 40}), \
+             unittest.mock.patch.object(sys, "argv", ["create_composer_dist.py", str(self.output)]):
             with self.assertRaises(subprocess.CalledProcessError):
-                self._archive("0" * 40)
+                create_composer_dist.main()
+        self.assertFalse(self._archive_path().exists())
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_main_refuses_a_non_40_hex_source_ref(self):
+        with self.assertRaises(SystemExit):
+            self._run_main(source_ref="main")
+        self.assertFalse(self.output.exists())
+
+    def test_main_refuses_a_leading_zero_lib_version(self):
+        # Version policy parity: a leading-zero component is refused,
+        # exactly like the release tag validator refuses v01.2.3.
+        original_read_text = Path.read_text
+
+        def fake_read_text(path_self, *args, **kwargs):
+            if path_self.name == "NativeLib.php":
+                return "public const LIB_VERSION = '01.2.3';"
+            return original_read_text(path_self, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, "read_text", fake_read_text), \
+             unittest.mock.patch("subprocess.check_output", side_effect=fake_check_output), \
+             unittest.mock.patch.dict(os.environ, {"SOURCE_REF": REVISION}), \
+             unittest.mock.patch.object(sys, "argv", ["create_composer_dist.py", str(self.output)]):
+            with self.assertRaises(SystemExit):
+                create_composer_dist.main()
+        self.assertFalse(self.output.exists())
 
     def test_no_git_writes_ever_reach_the_subprocess_layer(self):
-        # Guard assertion: any git command other than the read-only
-        # `git archive` invocation (init/config/add/commit/...) must
-        # fail the test immediately.
+        # Guard assertion: main() may only issue the three read-only git
+        # commands (rev-parse HEAD, status, archive); any write command
+        # fails the test immediately.
         def guard(args, **kwargs):
-            if args[:2] == ["git", "archive"]:
-                return synthetic_tar(args[-1])
-            raise AssertionError(f"forbidden git subprocess: {args}")
+            if args[:2] in (["git", "init"], ["git", "config"], ["git", "add"], ["git", "commit"], ["git", "push"]):
+                raise AssertionError(f"forbidden git write: {args}")
+            return fake_check_output(args, **kwargs)
 
-        with unittest.mock.patch("subprocess.check_output", side_effect=guard):
-            self._dirty_working_tree()
-            files = self._archive(REVISION)
-        self.assertEqual(len(files), len(COMMIT_FILES))
-
-    def test_attestation_record_carries_the_pinned_revision(self):
-        with unittest.mock.patch(
-            "subprocess.check_output", return_value=synthetic_tar(REVISION)
-        ):
-            files = self._archive(REVISION)
-        manifest = tree_manifest(files)
-        record = {
-            "source_ref": REVISION,
-            "tree_sha256": hashlib.sha256(
-                json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-            ).hexdigest(),
-        }
-        self.assertEqual(record["source_ref"], REVISION)
-        self.assertEqual(len(record["tree_sha256"]), 64)
+        with unittest.mock.patch("subprocess.check_output", side_effect=guard), \
+             unittest.mock.patch.dict(os.environ, {"SOURCE_REF": REVISION}), \
+             unittest.mock.patch.object(sys, "argv", ["create_composer_dist.py", str(self.output)]):
+            create_composer_dist.main()
+        self.assertTrue(self._archive_path().is_file())
 
 
 if __name__ == "__main__":

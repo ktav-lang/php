@@ -15,7 +15,7 @@ import sys
 import tarfile
 import zipfile
 
-VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 
 

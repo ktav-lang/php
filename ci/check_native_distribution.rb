@@ -54,10 +54,14 @@ script_text = verify ? verify.fetch('with').fetch('script') : ''
 # Dispatch-only publication path: the workflow script must drive the
 # NEW pure validator module (exact module + helper calls), never old
 # inline release-tag expressions.
-abort 'missing exact source, tag, ancestry and successful CI verification' unless %w[release_source_validation.cjs getCommit compareCommits requireVerifiedRun validateReleaseTag requireTrustedDispatchRef requirePublishTagPair releaseTagRef requireTagResolvesTo].all? { |needle| script_text.include?(needle) }
+abort 'missing exact source, tag, ancestry and successful CI verification' unless %w[release_source_validation.cjs getCommit compareCommits requireVerifiedRun validateReleaseTag requireTrustedDispatchRef resolveDispatchDecision releaseTagRef requireTagResolvesTo].all? { |needle| script_text.include?(needle) }
 # Dispatch inputs can arrive as strings via github.event.inputs even for
-# boolean-typed inputs; the publication decision must be normalized once.
-abort 'publish input must be normalized from the string-or-boolean dispatch input' unless script_text.include?("rawPublish === true || rawPublish === 'true'")
+# boolean-typed inputs; the publication decision must be normalized once
+# by the pure validator module's resolveDispatchDecision helper.
+abort 'validate-source must normalize the dispatch decision through the pure validator\'s resolveDispatchDecision' unless script_text.include?('resolveDispatchDecision(')
+# Negative defense: the pure validator module itself must keep the
+# publish/release-tag pair guard, called internally by resolveDispatchDecision.
+abort 'pure validator module must retain the requirePublishTagPair guard' unless File.read('scripts/release_source_validation.cjs').include?('function requirePublishTagPair') && File.read('scripts/release_source_validation.cjs').include?('requirePublishTagPair,')
 checkout = validation.fetch('steps').find { |step| step['uses'].to_s.start_with?('actions/checkout@') }
 abort 'validator helper must be checked out from the immutable dispatch event SHA github.sha' unless checkout && checkout.fetch('with').fetch('ref') == '${{ github.sha }}' && checkout.fetch('with').fetch('persist-credentials') == false
 release_triggers = release_workflow['on'] || release_workflow[true]
@@ -66,13 +70,15 @@ dispatch_inputs = release_triggers.fetch('workflow_dispatch').fetch('inputs')
 abort 'missing explicit publish boolean input defaulting to false (dry-run by default)' unless dispatch_inputs.fetch('publish').fetch('type') == 'boolean' && dispatch_inputs.fetch('publish').fetch('default') == false && dispatch_inputs.fetch('publish').fetch('required') != true
 abort 'missing optional exact release-tag input' unless dispatch_inputs.key?('release-tag') && dispatch_inputs.fetch('release-tag').fetch('required') != true
 publish_if = release.fetch('release').fetch('if').to_s
-abort 'publication must require explicit publish=true authorization' unless publish_if.include?('inputs.publish == true')
+abort 'publication must require the validated publish=true decision from validate-source' unless publish_if.include?("needs.validate-source.outputs.publish == 'true'")
+abort 'publication must consume the validated publish output of validate-source, never the raw inputs.publish' unless !publish_if.include?('inputs.publish')
 abort 'publication must match the dispatch release-tag input to the validated output' unless publish_if.include?("inputs['release-tag'] == needs.validate-source.outputs.release-tag")
-abort 'publication must require the exact validated dispatch release tag' unless publish_if.include?("inputs['release-tag'] != ''")
+abort 'publication must require the validated nonempty release-tag output' unless publish_if.include?("needs.validate-source.outputs.release-tag != ''")
+abort 'publication must consume the validated release-tag output of validate-source, never the raw input' unless !publish_if.include?("inputs['release-tag'] != ''")
 abort 'publication job must be pinned to the trusted dispatch ref refs/heads/main' unless publish_if.include?("github.ref == 'refs/heads/main'")
 publisher = release.fetch('release').fetch('steps').find { |step| step['uses'].to_s.start_with?('softprops/action-gh-release@') }
 abort 'missing GitHub Release publisher' unless publisher
-abort 'GitHub Release must be pinned to the exact validated dispatch tag' unless publisher.fetch('with').fetch('tag_name') == "${{ inputs['release-tag'] }}"
+abort 'GitHub Release must be pinned to the exact validated dispatch tag' unless publisher.fetch('with').fetch('tag_name') == '${{ needs.validate-source.outputs.release-tag }}'
 abort 'GitHub Release target_commitish must be pinned to the exact validated source SHA' unless publisher.fetch('with').fetch('target_commitish') == '${{ needs.validate-source.outputs.source-ref }}'
 release_steps = release.fetch('release').fetch('steps')
 publisher_index = release_steps.index(publisher)
@@ -105,7 +111,7 @@ end
 abort 'Composer consumer lacks FFI-free isolated pure run' unless File.read('scripts/check_composer_dist_consumer.py').include?('php, "-n"') && File.read('scripts/composer_dist_pure_check.php').include?('class_exists(NativeLib::class, false)')
 abort 'Composer consumer lacks installed-path proof' unless File.read('scripts/check_composer_dist_consumer.py').include?('autoload resolved outside installed Composer dist')
 rehearsal = release.fetch('rehearsal')
-abort 'missing non-publishing rehearsal for every dispatch without explicit publish=true' unless rehearsal.fetch('if') == 'inputs.publish != true' && rehearsal.fetch('steps').any? { |step| step['run'].to_s.include?('check_release_artifacts.py') } && rehearsal.fetch('steps').none? { |step| step['uses'].to_s.start_with?('softprops/action-gh-release@') }
+abort 'missing non-publishing rehearsal for every dispatch without explicit publish=true' unless rehearsal.fetch('if') == "needs.validate-source.outputs.publish != 'true'" && !rehearsal.fetch('if').include?('inputs.publish') && rehearsal.fetch('steps').any? { |step| step['run'].to_s.include?('check_release_artifacts.py') } && rehearsal.fetch('steps').none? { |step| step['uses'].to_s.start_with?('softprops/action-gh-release@') }
 # NO-WRITE late tag check: a supplied release-tag must also be rechecked
 # during rehearsal, from the immutable github.sha event checkout and
 # without any write permission. It does not atomically lock the tag.
@@ -113,7 +119,7 @@ rehearsal_steps = rehearsal.fetch('steps')
 rehearsal_event_checkout = rehearsal_steps.find { |step| (step['with'] || {})['path'] == 'event-sha' }
 abort 'the rehearsal late tag check must check out the immutable github.sha event commit under event-sha' unless rehearsal_event_checkout && rehearsal_event_checkout['uses'].to_s.start_with?('actions/checkout@') && rehearsal_event_checkout.fetch('with').fetch('ref') == '${{ github.sha }}' && rehearsal_event_checkout.fetch('with').fetch('persist-credentials') == false
 rehearsal_recheck = rehearsal_steps.find { |step| (step['with'] || {})['script'].to_s.include?('requireTagResolvesTo') }
-abort 'the rehearsal must run a no-write late tag check for a supplied release-tag' unless rehearsal_recheck && rehearsal_recheck.fetch('if') == "inputs['release-tag'] != ''" && rehearsal_recheck.fetch('with').fetch('script').start_with?("const validator = require(process.cwd() + '/event-sha/scripts/release_source_validation.cjs');")
+abort 'the rehearsal must run a no-write late tag check for a supplied release-tag' unless rehearsal_recheck && rehearsal_recheck.fetch('if') == "needs.validate-source.outputs.release-tag != ''" && rehearsal_recheck.fetch('with').fetch('script').start_with?("const validator = require(process.cwd() + '/event-sha/scripts/release_source_validation.cjs');")
 %w[RELEASE_TAG SOURCE_REF LIB_VERSION].each do |variable|
   abort "the rehearsal late tag check must pass #{variable} through step env" unless (rehearsal_recheck['env'] || {}).key?(variable)
 end
