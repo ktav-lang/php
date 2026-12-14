@@ -46,6 +46,15 @@ describe('source edit layout — core layout.rs fixtures (22)', function () {
     };
 
     // 1 -----------------------------------------------------------------
+    it('uses the shared escape thresholds', function () use ($check) {
+        $file = dirname(\Ktav\Tests\TestPaths::spec09()) . '/regressions/layout_wire.json';
+        $rows = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR)['layout'];
+        expect(count($rows))->toBe(14);
+        foreach ($rows as [$source, $value, $expected]) {
+            $check($source, ['cfg', 'k'], $value, $expected);
+        }
+    });
+
     it('deep_leaf_preserves_each_source_form', function () use ($check) {
         foreach ([
             "targets.storagehost.address: old\ntargets.storagehost.user: mcp-agent\n",

@@ -146,7 +146,7 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Verify git-core Rust provenance (c1d569f, ABI 2)
+      - name: Verify git-core Rust provenance (125daa5, ABI 2)
         shell: bash
         run: |
           set -euo pipefail
@@ -157,7 +157,7 @@ jobs:
           cargo generate-lockfile
           python3 - <<'PY'
           import sys, tomllib
-          REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          REV = '125daa50887cd38426ab504c6886588b5a9a1bc5'
           with open('Cargo.lock', 'rb') as f:
               data = tomllib.load(f)
           pkgs = [p for p in data.get('package', []) if p.get('name') == 'ktav']

@@ -93,11 +93,11 @@ final class NativeLib
             );
         }
         // Provenance: a stale override / cache entry may carry an OLD
-        // binary. Since the immutable git-core pin (c1d569f) the
+        // binary. Since the immutable git-core pin (125daa5) the
         // version STRING is no longer statically knowable, so the
         // AUTHORITATIVE load gate is the C ABI version: an ABI-1 (or
         // any non-2) binary is rejected for EVERY native operation.
-        // The exact c1d569f rev is provenance-checked in CI against
+        // The exact 125daa5 rev is provenance-checked in CI against
         // Cargo.lock instead of here.
         self::assertAbiVersion((int) self::$ffi->ktav_abi_version(), $path);
         return self::$ffi;

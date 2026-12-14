@@ -1189,7 +1189,7 @@ final class EditSplice
         // ---- Layout: minimal inline-wrapper expansion -------------------
         $candidate = self::layoutAdjust(
             $src, $candidate, $root, $segments, $c,
-            $planFrom, $b1, $insertion, $inlineLeaf
+            $planFrom, $b1, $insertion, $inlineLeaf, false, $existingRaw
         );
 
         // ---- Mandatory semantic verification (fail closed) --------------
@@ -2074,7 +2074,8 @@ final class EditSplice
         int $to,
         int $inserted,
         bool $inlineLeaf,
-        bool $forceLayout = false
+        bool $forceLayout = false,
+        bool $rawPair = false
     ): string {
         $owner = self::inlineOwner($source, $root, $segments, $from, $inlineLeaf);
         if ($owner === null || $from < $owner[0]) {
@@ -2091,7 +2092,7 @@ final class EditSplice
         }
         $oldWidth = EditEnvelope::countScalars(EditTree::physicalLine($source, $from));
         $limit = max($oldWidth, self::LINE_LIMIT);
-        $force = EditEnvelope::requiresBlock($c);
+        $force = EditEnvelope::requiresBlock($c, 0, $rawPair);
         if (!$force && EditEnvelope::countScalars(EditTree::physicalLine($candidate, $from)) <= $limit) {
             return $candidate;
         }
@@ -2246,6 +2247,9 @@ final class EditSplice
                 continue; // trailing comma
             }
             $part = substr($body, $ss, $se - $ss);
+            if ($object && substr($part, 0, 2) === '##') {
+                return null;
+            }
             $offset = $ss;
             $touched = $offset < $changed[1] && $offset + strlen($part) > $changed[0];
             if ($object) {

@@ -12,7 +12,7 @@ import sys
 # The caller passes the EXACT binding head; the historical 0.8.1 head
 # constant is retired (historical evidence stays in-tree separately).
 SOURCE = os.environ.get('SOURCE_REF', '')
-GIT_CORE_REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+GIT_CORE_REV = '125daa50887cd38426ab504c6886588b5a9a1bc5'
 if not re.fullmatch(r'[0-9a-f]{40}', SOURCE):
     raise SystemExit('SOURCE_REF must be the exact 40-hex binding head')
 TARGETS = {'x86_64-pc-windows-gnullvm': 'ktav_cabi-windows-amd64.dll', 'aarch64-pc-windows-gnullvm': 'ktav_cabi-windows-arm64.dll'}

@@ -11,11 +11,11 @@ use Ktav\Tests\TestPaths;
 
 /**
  * Spec 0.9 corpus guard + fixture-driven runner — bound to the REAL
- * on-disk schema of versions/0.9/tests @ a452756 (no guessed shapes):
+ * on-disk schema of versions/0.9/tests @ e946fa0 (no guessed shapes):
  *
  * - manifest.json: schema_version 1, CLOSED category set with exact
- *   counts (valid 228 / invalid 162 / unrepresentable 5 /
- *   parseable-unrepresentable 4 / strict-lossy 13; total 412) and a
+ *   counts (valid 240 / invalid 165 / unrepresentable 5 /
+ *   parseable-unrepresentable 4 / strict-lossy 13; total 427) and a
  *   fixture_flags list whose only defined flag is raw_bytes;
  * - a fixture is one <stem> per directory: .ktav/.json/.canonical.ktav
  *   under valid/, .ktav/.json under invalid/, parseable-unrepresentable/
@@ -28,7 +28,7 @@ use Ktav\Tests\TestPaths;
  *   unrepresentable and unrepresentable carry value +
  *   {unrepresentable_reason};
  * - diagnostics09/: exactly 30 eof_* + 42 utf8_* invalid fixtures
- *   (the 72 new 0.9 diagnostics). ALL of them are executed through
+ *   (the 75 new 0.9 diagnostics). ALL of them are executed through
  *   BOTH backends' raw-bytes entrypoints — UTF-8 validation precedes
  *   grammar, InvalidUtf8 never decodes line_text.
  *
@@ -40,14 +40,14 @@ final class Corpus09
 {
     /** The closed 0.9 category set with pinned counts. */
     public const CATEGORIES = [
-        'valid' => 228,
-        'invalid' => 162,
+        'valid' => 240,
+        'invalid' => 165,
         'unrepresentable' => 5,
         'parseable-unrepresentable' => 4,
         'strict-lossy' => 13,
     ];
 
-    public const TOTAL = 412;
+    public const TOTAL = 427;
 
     /** New diagnostics09 inside invalid: 30 EOF + 42 malformed UTF8. */
     public const DIAGNOSTICS09_EOF = 30;
@@ -139,7 +139,7 @@ final class Corpus09
         if (!is_dir($dir)) {
             throw new \RuntimeException(
                 'spec 0.9 corpus missing at "' . $dir . '" — set KTAV_SPEC09_DIR'
-                . ' or pin the spec submodule to a45275688557dc9ecc24a82afb491dd46e615d4d'
+                . ' or pin the spec submodule to e946fa0a2c4fbc0529c4f47c6f0ee516c0216a76'
             );
         }
         return $dir;
@@ -201,7 +201,7 @@ final class Corpus09
             // Fixtures live in NESTED per-topic subdirectories
             // (valid/arrays/…, invalid/diagnostics09/…, …) — a flat
             // scandir sees only directories and finds ZERO fixtures
-            // (CI PR1: "declares 228 valid fixtures, found 0"). Walk
+            // (CI PR1: "declares 240 valid fixtures, found 0"). Walk
             // the tree.
             $files = self::collectFiles($catDir, $suffix, $cat === 'valid');
             sort($files);
@@ -223,7 +223,7 @@ final class Corpus09
 
     /**
      * diagnostics09/: exactly 30 eof_* + 42 utf8_* stems among the
-     * invalid fixtures — the 72 new 0.9 diagnostics.
+     * invalid fixtures — the 75 new 0.9 diagnostics.
      *
      * @param string[] $invalidKtavPaths
      */
