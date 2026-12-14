@@ -315,6 +315,11 @@ final class EditSplice
         $parents = array_slice($segments, 0, -1);
         $parent = self::nodeAt($root, $parents);
         $bounds = self::inlineRange($root, $parent, $parents, $src);
+        while ($bounds === null && $parents !== [] && $parent['slot'] === null) {
+            array_pop($parents);
+            $parent = self::nodeAt($root, $parents);
+            $bounds = self::inlineRange($root, $parent, $parents, $src);
+        }
         if ($bounds === null && $parent['kind'] === 'array' && is_array($parent['slot'])) {
             $parentSlot = $parent['slot'];
             $bodyStart = $parentSlot['body0'] ?? $parentSlot['start'] ?? null;
@@ -1416,26 +1421,12 @@ final class EditSplice
         }
         switch ($ct) {
             case 'object':
-                // Rust IndexMap PartialEq IGNORES pair order (map
-                // equality by keys) — an equal object with a different
-                // key order is a byte-identical no-op. Arrays stay
-                // ordered; only Object is a map.
-                $pc = $c['pairs'];
-                if (count($parsed['pairs']) !== count($pc)) {
+                $pairs = $c['pairs'];
+                if (count($parsed['pairs']) !== count($pairs)) {
                     return false;
                 }
-                foreach ($parsed['pairs'] as $pair) {
-                    $matched = false;
-                    foreach ($pc as $other) {
-                        if ($other[0] === $pair[0]) {
-                            if (!self::replacementEqual($pair[1], $other[1])) {
-                                return false;
-                            }
-                            $matched = true;
-                            break;
-                        }
-                    }
-                    if (!$matched) {
+                foreach ($parsed['pairs'] as $i => $pair) {
+                    if ($pair[0] !== $pairs[$i][0] || !self::replacementEqual($pair[1], $pairs[$i][1])) {
                         return false;
                     }
                 }

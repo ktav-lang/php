@@ -157,24 +157,12 @@ final class EditEnvelope
         }
         switch ($a['t']) {
             case 'object':
-                // Rust IndexMap PartialEq IGNORES pair order — Object
-                // equality is key-map equality. Arrays stay ordered.
-                $pb = $b['pairs'];
-                if (count($a['pairs']) !== count($pb)) {
+                $pairs = $b['pairs'];
+                if (count($a['pairs']) !== count($pairs)) {
                     return false;
                 }
-                foreach ($a['pairs'] as $pair) {
-                    $matched = false;
-                    foreach ($pb as $other) {
-                        if ($other[0] === $pair[0]) {
-                            if (!self::cvalEqual($pair[1], $other[1])) {
-                                return false;
-                            }
-                            $matched = true;
-                            break;
-                        }
-                    }
-                    if (!$matched) {
+                foreach ($a['pairs'] as $i => $pair) {
+                    if ($pair[0] !== $pairs[$i][0] || !self::cvalEqual($pair[1], $pairs[$i][1])) {
                         return false;
                     }
                 }

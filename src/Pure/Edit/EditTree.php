@@ -718,10 +718,13 @@ final class EditTree
             }
             --$i;
         }
+        if ($start === 0 && substr($text, 0, 3) === "\xEF\xBB\xBF") {
+            $start = 3;
+        }
         $end = $start;
         $n = strlen($text);
-        while ($end < $n && (ord($text[$end]) === 0x20 || ord($text[$end]) === 0x09)) {
-            ++$end;
+        while ($end < $n && ($width = PureScanner::wsLenAt($text, $end, $n, true)) > 0) {
+            $end += $width;
         }
         return substr($text, $start, $end - $start);
     }

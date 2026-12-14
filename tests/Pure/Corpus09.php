@@ -27,7 +27,7 @@ use Ktav\Tests\TestPaths;
  *   {expected_error=LossyScalar, body, canonical}; parseable-
  *   unrepresentable and unrepresentable carry value +
  *   {unrepresentable_reason};
- * - diagnostics09/: exactly 30 eof_* + 42 utf8_* invalid fixtures
+ * - diagnostics09/: exactly 30 eof_* + 42 utf8_* + 3 escape_* invalid fixtures
  *   (the 75 new 0.9 diagnostics). ALL of them are executed through
  *   BOTH backends' raw-bytes entrypoints — UTF-8 validation precedes
  *   grammar, InvalidUtf8 never decodes line_text.
@@ -49,9 +49,10 @@ final class Corpus09
 
     public const TOTAL = 427;
 
-    /** New diagnostics09 inside invalid: 30 EOF + 42 malformed UTF8. */
+    /** New diagnostics09 inside invalid: 30 EOF + 42 malformed UTF8 + 3 escape spans. */
     public const DIAGNOSTICS09_EOF = 30;
     public const DIAGNOSTICS09_UTF8 = 42;
+    public const DIAGNOSTICS09_ESCAPE = 3;
 
     public const SCHEMA_VERSION = 1;
     public const DEFINED_FLAGS = ['raw_bytes'];
@@ -222,7 +223,7 @@ final class Corpus09
     }
 
     /**
-     * diagnostics09/: exactly 30 eof_* + 42 utf8_* stems among the
+     * diagnostics09/: exactly 30 eof_* + 42 utf8_* + 3 escape_* stems among the
      * invalid fixtures — the 75 new 0.9 diagnostics.
      *
      * @param string[] $invalidKtavPaths
@@ -235,6 +236,7 @@ final class Corpus09
         }
         $eof = 0;
         $utf8 = 0;
+        $escape = 0;
         foreach ($invalidKtavPaths as $path) {
             if (strpos($path, $dir . '/') !== 0) {
                 continue;
@@ -244,16 +246,19 @@ final class Corpus09
                 ++$eof;
             } elseif (strpos($stem, 'utf8_') === 0) {
                 ++$utf8;
+            } elseif (strpos($stem, 'escape_') === 0) {
+                ++$escape;
             } else {
                 throw new \RuntimeException(
-                    'unexpected diagnostics09 stem (not eof_*/utf8_*): ' . $stem
+                    'unexpected diagnostics09 stem (not eof_*/utf8_*/escape_*): ' . $stem
                 );
             }
         }
-        if ($eof !== self::DIAGNOSTICS09_EOF || $utf8 !== self::DIAGNOSTICS09_UTF8) {
+        if ($eof !== self::DIAGNOSTICS09_EOF || $utf8 !== self::DIAGNOSTICS09_UTF8
+            || $escape !== self::DIAGNOSTICS09_ESCAPE) {
             throw new \RuntimeException(
-                "spec 0.9 diagnostics09 counts eof=$eof utf8=$utf8, expected "
-                . self::DIAGNOSTICS09_EOF . '/' . self::DIAGNOSTICS09_UTF8
+                "spec 0.9 diagnostics09 counts eof=$eof utf8=$utf8 escape=$escape, expected "
+                . self::DIAGNOSTICS09_EOF . '/' . self::DIAGNOSTICS09_UTF8 . '/' . self::DIAGNOSTICS09_ESCAPE
             );
         }
     }

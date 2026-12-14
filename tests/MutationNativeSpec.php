@@ -56,7 +56,7 @@ describe('native object source mutations (ABI 2 parity)', function () {
     it('uses root metadata for multiline layout after BOM and spaces', function () use ($requireMutationAbi) {
         $requireMutationAbi();
         $source = "\xEF\xBB\xBF  {x: 1}\r\n";
-        $expected = "\xEF\xBB\xBF  {\r\n    x: 1\r\n    y: ((\r\nfirst\r\nsecond\r\n    ))\r\n}\r\n";
+        $expected = "\xEF\xBB\xBF  {\r\n      x: 1\r\n      y: ((\r\nfirst\r\nsecond\r\n      ))\r\n  }\r\n";
         $native = Ktav::insertValue($source, 'y', "first\nsecond");
         $pure = PureBackend::insertValueSegments($source, ['y'], "first\nsecond");
         expect($native)->toBe($expected);
@@ -92,10 +92,10 @@ describe('native object source mutations (ABI 2 parity)', function () {
             function () use ($src) { return PureBackend::renameKey($src, 'cfg.a.b', 'd'); },
             "cfg: {a.d: 1, a.c: 2}\n"
         );
-        $compareError(
+        $compareSuccess(
             function () use ($src) { return Ktav::removeValue($src, 'cfg.a.b'); },
             function () use ($src) { return PureBackend::removeValue($src, 'cfg.a.b'); },
-            'EditUnsupported'
+            "cfg: {a.c: 2}\n"
         );
         $src = "cfg: {a.b: 1}\n";
         $compareError(
