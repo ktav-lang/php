@@ -232,7 +232,9 @@ jobs:
         shell: python
         env:
           NATIVE_ASSET: ${{ matrix.settings.asset }}
+          NATIVE_TARGET: ${{ matrix.settings.target }}
         run: |
+          import json
           import os
           import shutil
           import subprocess
@@ -242,8 +244,9 @@ jobs:
           asset = Path(os.environ['NATIVE_ASSET'])
           if Path('Cargo.lock').read_bytes() != (evidence / 'Cargo.lock').read_bytes():
               raise SystemExit('Cargo.lock changed after notice preparation')
-          report = subprocess.check_output([sys.executable, 'scripts/check_embedded_notices.py', str(asset), str(evidence / 'NOTICE.json')])
-          Path(str(asset) + '.NOTICE.manifest.json').write_bytes(report)
+          report = json.loads(subprocess.check_output([sys.executable, 'scripts/check_embedded_notices.py', str(asset), str(evidence / 'NOTICE.json')]))
+          report.update({'source_ref': os.environ['SOURCE_REF'], 'target': os.environ['NATIVE_TARGET']})
+          Path(str(asset) + '.NOTICE.manifest.json').write_text(json.dumps(report, sort_keys=True, indent=2) + '\n', encoding='utf-8')
           shutil.copy2(evidence / 'NOTICE.json', str(asset) + '.NOTICE.json')
       - uses: shivammathur/setup-php@v2
         if: ${{ (startsWith(matrix.settings.target, 'aarch64-') && runner.arch == 'ARM64') || (startsWith(matrix.settings.target, 'x86_64-') && runner.arch == 'X64') }}

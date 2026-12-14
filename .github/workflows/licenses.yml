@@ -18,6 +18,8 @@ jobs:
         run: |
           ruby ci/check_native_distribution.rb
           python -I -m unittest discover -s ci -p test_native_distribution_contract.py -v
+          python -I -m unittest discover -s ci -p test_check_release_artifacts.py -v
+          python -I -m unittest discover -s ci -p test_create_composer_dist.py -v
       - uses: EmbarkStudios/cargo-deny-action@b66acf5e9fe20f8aba065be86778a8a4c846f902
         with:
           command: check licenses
@@ -31,6 +33,28 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --ignore-scripts
+      # Pure release-validation helpers used by the Release workflow's
+      # trusted dispatch publication path, tested with synthetic inputs,
+      # plus a CI-only integration test that executes the ACTUAL
+      # validate-source github-script body with a mocked GitHub API.
+      # The script body is selected STRUCTURALLY with Ruby's stdlib YAML
+      # parser (the parser already used by ci/check_native_distribution.rb):
+      # jobs.validate-source.steps where id == 'verify', and its
+      # with.script is handed to the Node test verbatim.
+      - name: Extract the verify-step script with the Ruby YAML parser
+        env:
+          VALIDATE_SOURCE_SCRIPT_FILE: ${{ runner.temp }}/validate-source-script.js
+        run: |
+          ruby -ryaml -e '
+            workflow = YAML.load_file(".github/workflows/release.yml")
+            step = workflow.fetch("jobs").fetch("validate-source").fetch("steps").find { |s| s["id"] == "verify" }
+            abort "jobs.validate-source step with id == verify not found" unless step
+            File.write(ENV.fetch("VALIDATE_SOURCE_SCRIPT_FILE"), step.fetch("with").fetch("script"))
+          '
+      - name: Test the pure release validators (invalid tag / unverified SHA)
+        env:
+          VALIDATE_SOURCE_SCRIPT_FILE: ${{ runner.temp }}/validate-source-script.js
+        run: node --test ci/test_release_source_validation.cjs ci/test_validate_source_workflow.cjs
       - name: Check npm lockfile
         run: |
           node --input-type=module <<'NODE'

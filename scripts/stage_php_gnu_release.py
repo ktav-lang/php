@@ -53,7 +53,7 @@ def stage(evidence, output, target):
     asset = output / TARGETS[target]
     shutil.copyfile(binary, asset)
     shutil.copyfile(evidence / 'NOTICE.json', output / (asset.name + '.NOTICE.json'))
-    manifest = {**report, 'binary': asset.name, 'source_ref': SOURCE, 'tooling_ref': source['tooling_ref'], 'target': target, 'sdk_archive_sha256': source['sdk_archive_sha256'], 'coverage': 'GNU native distribution role; original metadata hook only. Complete runtime and compiler grant texts remain embedded and in the adjacent NOTICE.json. No historical asset repair.'}
+    manifest = {**report, 'binary': asset.name, 'source_ref': SOURCE, 'tooling_ref': source['tooling_ref'], 'target': target, 'sdk_archive_sha256': source['sdk_archive_sha256'], 'notice_sha256': hashlib.sha256((output / (asset.name + '.NOTICE.json')).read_bytes()).hexdigest(), 'coverage': 'GNU native distribution role; original metadata hook only. Complete runtime and compiler grant texts remain embedded and in the adjacent NOTICE.json. No historical asset repair.'}
     (output / (asset.name + '.NOTICE.manifest.json')).write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
     if asset.read_bytes() != binary.read_bytes():
         raise ValueError('staged release DLL differs')

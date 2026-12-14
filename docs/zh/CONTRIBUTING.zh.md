@@ -143,15 +143,13 @@ CI 运行相同的命令;推送前请在本地先跑一遍。
 
 ## 发布流程
 
-在 `main` 上打 `v<X.Y.Z>` tag。release workflow 会为六个目标
-(`linux` amd64/arm64、`darwin` amd64/arm64、`windows` amd64/arm64)
-交叉编译 `ktav_cabi` cdylib,并把每个二进制以 `NativeLoader`
-为该平台构造的准确资产名附加到 GitHub Release
-(`libktav_cabi-linux-amd64.so`、`libktav_cabi-linux-arm64.so`、
-`libktav_cabi-darwin-amd64.dylib`、`libktav_cabi-darwin-arm64.dylib`、
-`ktav_cabi-windows-amd64.dll`、`ktav_cabi-windows-arm64.dll`)。
-`src/NativeLib.php` 里的 `NativeLib::LIB_VERSION` 必须与 tag 一致 ——
-请在同一个提交里改掉它。
+发布只能通过 Release workflow 的手动 `workflow_dispatch` 完成：从 `main` 发起，并携带精确的 40 位十六进制源提交 SHA。若 context ref 不是精确的 `refs/heads/main`，workflow 会拒绝运行。tag 选择与发布授权是相互独立的输入：`publish` 是显式布尔输入，默认 `false`（默认 dry-run），`release-tag` 单独验证。提供经过验证的 `release-tag` 且 `publish=true` 才是发布路径：tag 必须是精确稳定的 `vMAJOR.MINOR.PATCH`，与 `NativeLib::LIB_VERSION` 一致，必须通过显式的 `refs/tags/<tag>` ref 解析到该精确传入的源提交；该提交必须包含在 `main` 中，并且必须有成功完成的 PHP CI `push` 工作流运行。`publish=true` 但缺少 `release-tag` 会被直接拒绝，而有 tag 但没有 `publish=true` 永远不会发布。经验证的 `release-tag` 必须通过显式的 `refs/tags/<tag>` ref 解析到传入的精确 `source-ref` 源提交。验证程序取自 `github.sha`；两个 SHA 可以相同。经验证的源 SHA 会被固定为发布的 `target_commitish`。tag 会在发布步骤前立即重新检查，如果此次查询返回的 SHA 与 `source-ref` 不符，就会停止发布；复查无法阻止 tag 在其最后一次查询之后移动，而且 `target_commitish` 不会锁定已存在的 tag——持久的 tag 移动防护需要外部的、管理员级别的 tag 保护规则，任何被跟踪的文件都不配置它。不带 `publish=true` 的调度——包括 `publish=false` 且 `release-tag` 为空——会把整个流程作为不发布的预演来演练。Release workflow 会为六个目标（`linux` amd64/arm64、`darwin` amd64/arm64、`windows` amd64/arm64）构建 `ktav_cabi`，从同一干净提交生成 Composer ZIP，并逐项核对 ZIP 内容与该提交的 Git 树。ZIP 副本会安装到隔离的 Composer 项目：pure 模式在没有 FFI 和原生文件时运行；native 模式使用已准备且来源绑定的库。两种安装都必须从复制的包文件加载，不能使用 checkout 符号链接或回退到 checkout。
+
+发布前，工作流要求六个准确命名的 native 资产及其经过来源验证的 notice sidecar 全部齐备，并要求存在已证明的 Composer ZIP。每个不带 `publish=true` 的调度——无论 `release-tag` 留空还是传入已验证的 tag——都会执行相同的生产者、消费者和工件完整性检查，作为不发布的预演；它不会创建 GitHub Release，也不会发布 Composer 包，只检查输出结果。当传入 `release-tag` 时，预演还会额外运行一次无写入的后期检查，重新验证传入的 tag（通过步骤 `env` 传递，绝不以字符串插值进入脚本），并确认它仍然解析到经验证的精确提交。CI 或预演成功本身都不会发布工件。
+
+Release workflow 由在 `main` 上的手动 `workflow_dispatch` 选择：决定运行哪些 workflow 文件的是 dispatch 本身，而不是任何 tag；传入的 `release-tag` 只是被验证的输入（必须通过显式的 `refs/tags/<tag>` ref 解析到经验证的源提交（`source-ref`）），绝不是 workflow 选择器。仓库中的 pull request 无法追溯更改某个已有或历史 tag 已经运行过的 workflow 文件。反过来也成立：固定在旧提交上的旧版 workflow 可能仍带有自己的 tag 触发器——在这种旧提交上创建的未来 tag 仍可能触发该历史 tag 触发的 workflow 并在该提交上发起 tag 或发布——在 `main` 上手动 dispatch 并不能阻止这一点。要防止它，需要 tag 保护规则 / repository rulesets 或禁用旧 workflow，这些属于 GitHub 仓库或组织的行政管理设置，此处不作更改亦不作断言。仅调度在 `refs/heads/main` 上的限制由被跟踪的 Release workflow 本身强制执行；`main` 是否在 GitHub 仓库设置中实际配置为受保护分支属于仓库外部的设置，这些文件不作断言。
+
+Native 资产使用 `NativeLoader` 为平台构造的准确名称（`libktav_cabi-linux-amd64.so`、`libktav_cabi-linux-arm64.so`、`libktav_cabi-darwin-amd64.dylib`、`libktav_cabi-darwin-arm64.dylib`、`ktav_cabi-windows-amd64.dll`、`ktav_cabi-windows-arm64.dll`）。`src/NativeLib.php` 中的 `NativeLib::LIB_VERSION` 必须与发布 tag 一致——请在同一提交中修改。
 
 ## 哲学
 
