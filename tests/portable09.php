@@ -79,6 +79,9 @@ function portable09(array $row): void
         case 'trivia':
             same09($want === 'true', Pure::format($src) !== Pure::canonicalFromSource($src));
             break;
+        case 'utf8':
+            same09('InvalidUtf8', rejects09(fn() => Pure::loads(pack('C*', ...$arg)))->getError());
+            break;
         case 'invalid':
             rejects09(fn() => Pure::loads($src));
             break;
@@ -96,7 +99,7 @@ function portable09(array $row): void
 }
 
 $rows = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
-same09(1576, count($rows));
+same09(1577, count($rows));
 $errors = 0;
 foreach ($rows as $i => $row) {
     try {

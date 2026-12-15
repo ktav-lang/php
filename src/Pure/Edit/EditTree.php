@@ -473,6 +473,7 @@ final class EditTree
                 // types, so nulling a COPY ($next['slot']) would leave
                 // the tree's slot valid and route a noncontiguous whole
                 // target into the splice + semantic guard instead.
+                $table['pairs'][$idx][1]['physical'] = $table['pairs'][$idx][1]['physical'] ?? $table['pairs'][$idx][1]['slot'];
                 $table['pairs'][$idx][1]['slot'] = null;
                 $table = &$table['pairs'][$idx][1];
                 continue;
@@ -593,14 +594,14 @@ final class EditTree
                     // § 5.8.2 raw inline scalar; leaf is PHYSICALLY inline.
                     $child = self::scalarNode();
                     $child['inline'] = true;
-                    $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'start' => $vs2, 'end' => $se];
+                    $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'keyStart' => $ks, 'start' => $vs2, 'end' => $se];
                     $this->insertInlinePair($node, $rawKey, $child);
                     continue;
                 }
                 if ($vs2 >= $se) {
                     $child = self::scalarNode();
                     $child['inline'] = true;
-                    $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'start' => $vs2, 'end' => $se];
+                    $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'keyStart' => $ks, 'start' => $vs2, 'end' => $se];
                     $this->insertInlinePair($node, $rawKey, $child);
                     continue;
                 }
@@ -619,7 +620,7 @@ final class EditTree
                     $child = self::scalarNode();
                     $child['inline'] = true;
                 }
-                $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'start' => $vs2, 'end' => $se];
+                $child['slot'] = ['r' => 'pair', 'colon' => $sep, 'keyStart' => $ks, 'start' => $vs2, 'end' => $se];
                 $this->insertInlinePair($node, $rawKey, $child);
             }
             return $node;
@@ -690,6 +691,7 @@ final class EditTree
                 return; // unreachable after successful parse
             }
             // Descending/reopening invalidates the contiguous parent slot.
+            $table['pairs'][$idx][1]['physical'] = $table['pairs'][$idx][1]['physical'] ?? $table['pairs'][$idx][1]['slot'];
             $table['pairs'][$idx][1]['slot'] = null;
             $table = &$table['pairs'][$idx][1];
         }

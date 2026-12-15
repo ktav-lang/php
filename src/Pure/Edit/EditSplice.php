@@ -122,7 +122,7 @@ final class EditSplice
         self::validateMutationSegments($segments);
         $target = self::lookupValue($original, $segments);
         if ($target === null) { throw EditEnvelope::notFound(); }
-        list($root,) = EditTree::build($src);
+        list($root, $explicit) = EditTree::build($src);
         $node = self::nodeAt($root, $segments);
         list($from, $to, $strippedLead) = self::mutationRange($src, $root, $segments, $node);
         if ($node['kind'] !== 'scalar') {
@@ -135,49 +135,39 @@ final class EditSplice
         $expected = $original;
         if (self::removeCvalTarget($expected, $segments) === null) { throw EditEnvelope::notFound(); }
         $parents = array_slice($segments, 0, -1);
-        $materialized = null;
-        if ($parents !== []) {
-            $emptiedFrom = null;
-            for ($start = 0; $start < count($parents); ++$start) {
-                $allEmpty = true;
-                for ($k = $start; $k < count($parents); ++$k) {
-                    $ancestor = self::lookupValue($expected, array_slice($parents, 0, $k + 1));
-                    if ($ancestor === null || $ancestor['t'] !== 'object' || $ancestor['pairs'] !== []) { $allEmpty = false; break; }
-                }
-                if ($allEmpty) { $emptiedFrom = $start; break; }
-            }
-            if ($emptiedFrom !== null) {
-                $synthetic = self::nodeAt($root, array_slice($parents, 0, $emptiedFrom + 1))['slot'] === null;
-                $containerDepth = 0;
-                for ($i = 0; $i < count($parents); ++$i) {
-                    if (self::nodeAt($root, array_slice($parents, 0, $i + 1))['slot'] !== null) { $containerDepth = $i + 1; }
-                }
-                if ($synthetic && $emptiedFrom >= $containerDepth) {
-                    $leadLen = $strippedLead ? (substr($src, $from, 2) === "\r\n" ? 2 : 1) : 0;
-                    $lineStart = $from + $leadLen;
-                    $indentEnd = $lineStart;
-                    while ($indentEnd < strlen($src) && ($wsLen = PureScanner::wsLenAt($src, $indentEnd, strlen($src), false)) > 0) { $indentEnd += $wsLen; }
-                    $indent = substr($src, $lineStart, $indentEnd - $lineStart);
-                    $key = implode('.', array_map([self::class, 'escapedKeySegment'], array_slice($parents, $containerDepth)));
-                    $materialized = substr($src, $from, $leadLen) . $indent . $key . ': {}';
-                    if ($to > $from && ($src[$to - 1] === "\n" || $src[$to - 1] === "\r")) {
-                        $eolStart = $src[$to - 1] === "\n" && $to >= 2 && $src[$to - 2] === "\r" ? $to - 2 : $to - 1;
-                        $materialized .= substr($src, $eolStart, $to - $eolStart);
-                    }
-                }
-            }
-        }
-        $cut = static function (?string $replacement) use ($src, $from, $to): string {
-            return substr($src, 0, $from) . ($replacement ?? '') . substr($src, $to);
-        };
-        $candidate = $cut(null);
+        $candidate = substr($src, 0, $from) . substr($src, $to);
         try {
             $actual = EditEnvelope::toCval(PureParser::parse($candidate, false));
             if (EditEnvelope::cvalEqual($actual, $expected)) { return $candidate; }
         } catch (KtavException $ignored) {
             // A plain cut can be unparseable when it prunes a synthetic dotted ancestor.
         }
-        $candidate = $cut($materialized);
+        $slot = $node['slot'];
+        if (!$parents && !$explicit && empty($root['inline']) && $root['kind'] === 'array'
+            && (int) $segments[0] === 0) {
+            $items = $root['items'];
+            if (count($items) === 1) {
+                $candidate = substr($src, 0, $slot['start']) . '[]' . substr($src, $slot['end']);
+            } elseif ($items[1]['kind'] === 'scalar' && $items[1]['slot']['r'] === 'item') {
+                $pos = $items[1]['slot']['start'];
+                $candidate = substr($src, 0, $from) . substr($src, $to, $pos - $to) . ':: ' . substr($src, $pos);
+            } else {
+                $nl = self::detectEol($src, $from);
+                $end = $items[count($items) - 1]['slot']['end'];
+                $candidate = substr($src, 0, $from) . '[' . $nl . substr($src, $to, $end - $to)
+                    . $nl . ']' . substr($src, $end);
+            }
+        } elseif (isset($slot['colon']) || isset($slot['anchor'])) {
+            $colon = $slot['colon'] ?? $slot['anchor'];
+            $start = $slot['keyStart'] ?? ($from + ($strippedLead ? (substr($src, $from, 2) === "\r\n" ? 2 : 1) : 0));
+            $parts = PureScanner::splitKeyPath($src, $start, $colon);
+            if (count($parts) < 2) { throw EditEnvelope::unsupported('cannot preserve object after removal'); }
+            $dot = $colon - strlen(end($parts)) - 1;
+            [, $end] = PureScanner::trimBounds($src, $start, $dot);
+            $candidate = substr($src, 0, $end) . ': {}' . substr($src, $slot['end']);
+        } else {
+            throw EditEnvelope::unsupported('cannot preserve removal');
+        }
         try {
             $actual = EditEnvelope::toCval(PureParser::parse($candidate, false));
         } catch (KtavException $ignored) {
@@ -230,7 +220,12 @@ final class EditSplice
         if ($colon === null) {
             throw EditEnvelope::unsupported('target is a noncontiguous value (dotted-key/reopen intermediate); no lossless rename range exists');
         }
-        list($ks, $ke) = self::mutationKeyRange($src, $colon);
+        if (isset($targetNode['slot']['keyStart'])) {
+            $parts = PureScanner::splitKeyPath($src, $targetNode['slot']['keyStart'], $colon);
+            list($ks, $ke) = PureScanner::trimBounds($src, $colon - strlen(end($parts)), $colon);
+        } else {
+            list($ks, $ke) = self::mutationKeyRange($src, $colon);
+        }
         $encoded = self::escapedKeySegment($newKey);
         $candidate = substr($src, 0, $ks) . $encoded . substr($src, $ke);
         $expected = self::renameCval($original, $segments, $newKey);
@@ -313,13 +308,16 @@ final class EditSplice
     private static function inlineRemovalRange(string $src, array $root, array $segments, array $slot): array
     {
         $parents = array_slice($segments, 0, -1);
-        $parent = self::nodeAt($root, $parents);
-        $bounds = self::inlineRange($root, $parent, $parents, $src);
-        while ($bounds === null && $parents !== [] && $parent['slot'] === null) {
-            array_pop($parents);
+        $anchor = $slot['colon'] ?? $slot['start'];
+        do {
             $parent = self::nodeAt($root, $parents);
+            $parent['slot'] = $parent['slot'] ?? $parent['physical'] ?? null;
             $bounds = self::inlineRange($root, $parent, $parents, $src);
-        }
+            if ($bounds !== null && $bounds[0] <= $anchor && $anchor < $bounds[1]) { break; }
+            $bounds = null;
+            if (!$parents || $parent['kind'] === 'array') { break; }
+            array_pop($parents);
+        } while (true);
         if ($bounds === null && $parent['kind'] === 'array' && is_array($parent['slot'])) {
             $parentSlot = $parent['slot'];
             $bodyStart = $parentSlot['body0'] ?? $parentSlot['start'] ?? null;
@@ -559,7 +557,7 @@ final class EditSplice
             throw EditEnvelope::unsupported('insertion parent is not an Object');
         }
         $eol = self::detectEol($src, strlen($src));
-        $pair = self::insertBlockPair($key, $c, '', $eol);
+        $pair = self::insertBlockPair($key, $c, '', $eol, $src === '');
         $endsWithEol = $src !== '' && ($src[strlen($src) - 1] === "\n" || $src[strlen($src) - 1] === "\r");
         if ($src === '') {
             $insert = $pair;
@@ -578,7 +576,7 @@ final class EditSplice
      * replacement. Compound values use block rendering; strings retain the
      * planner's raw-marker/multiline decisions and source EOL/indent.
      */
-    private static function insertBlockPair(string $key, array $c, string $indent, string $eol): string
+    private static function insertBlockPair(string $key, array $c, string $indent, string $eol, bool $firstByte = false): string
     {
         if ($key === '') {
             throw EditEnvelope::unsupported('empty key name is not representable');
@@ -593,7 +591,7 @@ final class EditSplice
             false,
             true
         );
-        return self::escapedKeySegment($key) . ':' . ($raw ? ':' : '') . ' ' . $body;
+        return self::escapedKeySegment($key, $firstByte) . ':' . ($raw ? ':' : '') . ' ' . $body;
     }
 
     private static function nodeAt(array $root, array $segments): array
@@ -697,7 +695,7 @@ final class EditSplice
                 return false;
             }
             foreach (explode("\n", $c['v']) as $line) {
-                if (trim($line, " \t") === '))') {
+                if (PureScanner::trim($line) === '))') {
                     return false;
                 }
             }
@@ -1130,7 +1128,7 @@ final class EditSplice
         $wsRaw = '';
         $wsPlain = '';
         if ($slotKind !== 'block' && !$inlineItem) {
-            $existingRaw = $a + 1 < strlen($src) && ord($src[$a + 1]) === 0x3A;
+            $existingRaw = $a + 1 < strlen($src) && substr($src, $a, 2) === '::';
             if ($existingRaw) {
                 $wsRaw = substr($src, $a + 2, $b0 - ($a + 2));
                 if ($wsRaw === false) {
@@ -1621,14 +1619,14 @@ final class EditSplice
      * with re-escaping, or a quoted `"` form for structural / edge
      * code points (matches the pure writer's rules).
      */
-    private static function escapedKeySegment(string $key): string
+    private static function escapedKeySegment(string $key, bool $firstByte = true): string
     {
         $n = strlen($key);
         if ($n > 0) {
             $b0 = ord($key[0]);
             if (PureScanner::isQuoteByte($b0)
                 || substr($key, 0, 2) === '##'
-                || substr($key, 0, 3) === "\xEF\xBB\xBF") {
+                || $firstByte && substr($key, 0, 3) === "\xEF\xBB\xBF") {
                 return self::quotedKey($key);
             }
             list($cp0,) = PureText::cpAt($key, 0);
@@ -1741,7 +1739,9 @@ final class EditSplice
             // original whitespace.
             return [$a + 1, $wsRaw, '', self::inlineBody($c, false)];
         }
-        return [$b0, '', '', self::inlineBody($c, !$existingRaw)];
+        $body = self::inlineBody($c, !$existingRaw);
+        $gap = !$existingRaw && $b0 === $a + 1 && substr($body, 0, 1) === ':' ? ' ' : '';
+        return [$b0, $gap, '', $body];
     }
 
     /**
@@ -1768,7 +1768,7 @@ final class EditSplice
             $isCompound, false
         );
         if ($existingRaw === $desiredRaw) {
-            $prefix = ($b0 === $b1 && $wsPlain === '' && $wsRaw === '') ? ' ' : '';
+            $prefix = ($b0 === $b1 && $body !== '' && ($existingRaw ? $wsRaw : $wsPlain) === '') ? ' ' : '';
             return [$b0, $prefix, '', $body];
         }
         if ($existingRaw && !$desiredRaw) {
@@ -1895,7 +1895,7 @@ final class EditSplice
     private static function verbatimBlockBody(string $s, string $indent, string $eol): string
     {
         foreach (explode("\n", $s) as $line) {
-            $t = trim($line, " \t");
+            $t = PureScanner::trim($line);
             if ($t === '))') {
                 throw EditEnvelope::unsupported(
                     "multiline string contains a line equal to '))'; no lossless verbatim form exists"
@@ -2030,7 +2030,7 @@ final class EditSplice
         $out = [];
         $inVerbatim = false;
         foreach ($lines as $line) {
-            $t = trim($line, " \t");
+            $t = PureScanner::trim($line);
             if ($line !== '' && !$inVerbatim) {
                 $out[] = $childIndent . $line;
             } elseif ($inVerbatim && $t === '))') {
@@ -2040,8 +2040,10 @@ final class EditSplice
             } else {
                 $out[] = $line;
             }
-            if (substr($line, -2) === '((') {
-                $inVerbatim = true;
+            if (!$inVerbatim && substr($line, -2) === '((') {
+                [$sep, $marker] = PureScanner::findSeparator($line, 0, strlen($line));
+                $inVerbatim = $t === '((' || ($marker === 1 && $sep !== null
+                    && PureScanner::trim(substr($line, $sep + 1)) === '((');
             }
         }
         return implode($eol, $out);
@@ -2148,9 +2150,10 @@ final class EditSplice
             if ($node === null) {
                 throw EditEnvelope::notFound();
             }
-            $slot = $node['slot'];
+            $slot = $node['slot'] ?? $node['physical'] ?? null;
             if ($slot !== null) {
                 list($start, $end) = self::slotRanges($slot);
+                if ($pos < $start || $pos > $end) { continue; }
                 $body = substr($source, $start, $end - $start);
                 if ($node['kind'] !== 'scalar' && $body !== false
                     && self::isCompoundText($body)
@@ -2267,7 +2270,7 @@ final class EditSplice
                 && ($force || EditEnvelope::countScalars($childIndent . $part) > $limit)) {
                 $valueOffset = $offset + strlen($part) - strlen($value);
                 $local = [$changed[0] - $valueOffset, $changed[1] - $valueOffset];
-                $out .= $prefix;
+                $out .= $prefix . (substr($prefix, -1) === ':' ? ' ' : '');
                 $child = self::expand($trimmedValue, $childIndent, $eol, $limit, $local, $force, $depth + 1);
                 if ($child === null) {
                     return null;
@@ -2337,7 +2340,7 @@ final class EditSplice
                 return null; // CR: no lossless standalone string form
             }
             foreach (explode("\n", $c['v']) as $l) {
-                if (trim($l, " \t") === '))') {
+                if (PureScanner::trim($l) === '))') {
                     return null;
                 }
             }

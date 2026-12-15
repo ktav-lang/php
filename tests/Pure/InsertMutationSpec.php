@@ -25,8 +25,6 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
     it('matches inline dotted-path mutation support boundaries from Rust', function () use ($fails) {
         expect(PureBackend::renameKey("cfg: {a.b: 1, a.c: 2}\n", 'cfg.a.b', 'd'))
             ->toBe("cfg: {a.d: 1, a.c: 2}\n");
-        expect(PureBackend::removeValue("cfg: {a.b: 1, a.c: 2}\n", 'cfg.a.b'))
-            ->toBe("cfg: {a.c: 2}\n");
         $fails(static function () {
             PureBackend::insertValue("cfg: {a.b: 1}\n", 'cfg.a.x', 2);
         }, 'EditUnsupported');
@@ -69,6 +67,9 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
         foreach ($rows as [$source, $path, $segments, $expected]) {
             if ($path === 'cfg.a.b' && strpos($source, 'a.b: 1') !== false && strpos($source, 'a.c: 2') !== false) {
                 expect(PureBackend::removeValueSegments($source, $segments))->toBe($expected);
+                expect(PureBackend::removeValue($source . "
+", $path))->toBe($expected . "
+");
                 ++$checked;
             }
         }
