@@ -12,7 +12,7 @@ import sys
 # The caller passes the EXACT binding head; the historical 0.8.1 head
 # constant is retired (historical evidence stays in-tree separately).
 SOURCE = os.environ.get('SOURCE_REF', '')
-GIT_CORE_REV = '125daa50887cd38426ab504c6886588b5a9a1bc5'
+CORE_SHA256 = '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'
 if not re.fullmatch(r'[0-9a-f]{40}', SOURCE):
     raise SystemExit('SOURCE_REF must be the exact 40-hex binding head')
 TARGETS = {'x86_64-pc-windows-gnullvm': 'ktav_cabi-windows-amd64.dll', 'aarch64-pc-windows-gnullvm': 'ktav_cabi-windows-arm64.dll'}
@@ -34,8 +34,8 @@ def stage(evidence, output, target):
         raise ValueError('reviewed SDK differs')
     import tomllib
     core = [item for item in tomllib.loads((evidence / 'Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
-    if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=' + GIT_CORE_REV + '#' + GIT_CORE_REV:
-        raise ValueError('staged lock is not the immutable %s git core pin' % GIT_CORE_REV[:7])
+    if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'registry+https://github.com/rust-lang/crates.io-index' or core[0].get('checksum') != CORE_SHA256:
+        raise ValueError('staged ktav source or checksum differs')
     compiler = bundle['rust_compiler_builtins']
     runtimes = bundle['non_cargo_runtimes']
     if compiler['profile_sha256'] != '39cbf18420d5e0c0a35fb2d5e5fbed4db755488ea0ca11414944ead9fbabab92' or len(compiler['materials']) != 14 or compiler['compiler_builtins_license'] != 'MIT AND Apache-2.0 WITH LLVM-exception':
