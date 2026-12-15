@@ -227,10 +227,7 @@ describe('Ktav (smoke)', function () {
         }
 
         expect($output)->toContain('service=web port=8080');
-        // The example prints the LOADED cabi's own version string. With
-        // the immutable git-core pin (447a00b) the exact number is no
-        // longer statically known — compatibility is enforced by the
-        // ABI-2 gate at load time, so only the FORMAT is pinned here.
+        // Проверяем формат версии; совместимость определяет ABI.
         expect($output)->toMatch('/ktav_cabi version: \d+\.\d+\.\d+/');
     });
 

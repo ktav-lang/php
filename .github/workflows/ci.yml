@@ -178,6 +178,7 @@ jobs:
         run: |
           set -e
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import sys, tomllib
           CORE_SHA256 = '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'
@@ -199,13 +200,13 @@ jobs:
           with open('Cargo.toml', 'rb') as f:
               ws = tomllib.load(f)
           ktav = ws['workspace']['dependencies']['ktav']
-          if ktav != {'version': '=0.9.0'}:
-              sys.exit('workspace ktav dependency is not the immutable 0.9.0 pin: %r' % (ktav,))
+          if ktav != {'version': '0.9.*'}:
+              sys.exit('workspace ktav dependency is not the 0.9.* requirement: %r' % (ktav,))
           print('workspace ktav dependency pinned:', ktav['version'])
           PY
 
       - name: Build native library
-        run: cargo build --release -p ktav-cabi
+        run: cargo build --locked --release -p ktav-cabi
 
       - name: Composer install
         run: composer install --prefer-dist --no-progress

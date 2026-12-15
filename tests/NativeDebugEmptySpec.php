@@ -33,7 +33,7 @@ describe('native debug ABI: empty input', function () {
         // Provenance gate: NativeLib::ffi() throws KtavException on any
         // non-ABI-2 binary (src/NativeLib.php assertAbiVersion), so the
         // first native call below fails the run on a stale ABI-1
-        // artifact. With the immutable git-core pin the version STRING
+        // artifact. The version string
         // is informational — only non-emptiness is asserted here.
         if (Ktav::nativeVersion() === '') {
             throw new \RuntimeException('loaded ktav_cabi reports an empty version');

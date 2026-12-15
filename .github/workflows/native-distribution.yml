@@ -151,6 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import sys, tomllib
           CORE_SHA256 = '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'

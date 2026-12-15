@@ -282,8 +282,8 @@ final class Ktav
 
 
     /**
-     * Version string reported by the loaded `ktav_cabi`. With the
-     * immutable git-core pin the string is informational; the
+     * Version string reported by the loaded `ktav_cabi`. The
+     * string is informational; the
      * AUTHORITATIVE compatibility gate is the C ABI version (see
      * NativeLib::EXPECTED_ABI_VERSION — every native call is served
      * only by an ABI-2 binary).
@@ -295,8 +295,7 @@ final class Ktav
 
     /**
      * Release-tag version this build's release artifacts are cut from
-     * (download cache path / release URL). NOT a runtime gate: since
-     * the ABI-2 git-core pin, compatibility is enforced by the C ABI
+     * (download cache path / release URL). NOT a runtime gate: compatibility is enforced by the C ABI
      * version check at load time, not by this string.
      */
     public const ExpectedNativeVersion = NativeLib::LIB_VERSION;
