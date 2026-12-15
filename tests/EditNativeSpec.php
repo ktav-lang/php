@@ -265,11 +265,11 @@ describe('native source edit (C ABI parity, ABI version 2)', function () {
         }
     });
 
-    it('treats a reordered Object as a byte-identical no-op on both backends', function () use ($requireNativeEdit) {
+    it('preserves requested Object order', function () use ($requireNativeEdit) {
         $requireNativeEdit();
         $src = "k: {a: 1, b: 2}\n";
-        expect(Ktav::editValue($src, 'k', ['b' => 2, 'a' => 1]))->toBe($src);
-        expect(PureBackend::editValue($src, 'k', ['b' => 2, 'a' => 1]))->toBe($src);
+        expect(Ktav::editValue($src, 'k', ['b' => 2, 'a' => 1]))->toBe("k: {b: 2, a: 1}\n");
+        expect(PureBackend::editValue($src, 'k', ['b' => 2, 'a' => 1]))->toBe("k: {b: 2, a: 1}\n");
         // Arrays stay ordered: the reorder is a real change, agreeing
         // with pure byte-for-byte.
         $reordered = "k: {a: [2, 1]}\n";

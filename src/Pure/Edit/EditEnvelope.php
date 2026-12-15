@@ -157,24 +157,12 @@ final class EditEnvelope
         }
         switch ($a['t']) {
             case 'object':
-                // Rust IndexMap PartialEq IGNORES pair order — Object
-                // equality is key-map equality. Arrays stay ordered.
-                $pb = $b['pairs'];
-                if (count($a['pairs']) !== count($pb)) {
+                $pairs = $b['pairs'];
+                if (count($a['pairs']) !== count($pairs)) {
                     return false;
                 }
-                foreach ($a['pairs'] as $pair) {
-                    $matched = false;
-                    foreach ($pb as $other) {
-                        if ($other[0] === $pair[0]) {
-                            if (!self::cvalEqual($pair[1], $other[1])) {
-                                return false;
-                            }
-                            $matched = true;
-                            break;
-                        }
-                    }
-                    if (!$matched) {
+                foreach ($a['pairs'] as $i => $pair) {
+                    if ($pair[0] !== $pairs[$i][0] || !self::cvalEqual($pair[1], $pairs[$i][1])) {
                         return false;
                     }
                 }
@@ -329,7 +317,7 @@ final class EditEnvelope
      * @param mixed $c replacement cval
      * @throws KtavException (EditUnsupported) beyond the inline depth limit
      */
-    public static function requiresBlock($c, int $depth = 0): bool
+    public static function requiresBlock($c, int $depth = 0, bool $rawPair = false): bool
     {
         if ($depth > 128) {
             throw self::unsupported('replacement nesting exceeds inline depth limit (128)');
@@ -343,7 +331,7 @@ final class EditEnvelope
                 if (strpos($s, "\n") !== false || strpos($s, "\r") !== false) {
                     return true;
                 }
-                $encoded = self::encodeInline($s, false);
+                $encoded = self::encodeInline($s, !$rawPair && PureText::needsRawMarker($s));
                 $escapes = 0;
                 $i = 0;
                 $n = strlen($encoded);

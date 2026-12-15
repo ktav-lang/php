@@ -80,7 +80,7 @@ if ($backend === 'native') {
     $lib = getenv('KTAV_LIB_PATH');
     if ($lib === false || $lib === '' || !is_file($lib)) { fwrite(STDERR, "KTAV_LIB_PATH must name an existing native artifact\n"); exit(2); }
     \Ktav\NativeLoader::setLibraryPath($lib);
-    // Version STRING is informational since the git-core pin; the
+    // The version string is informational; the
     // ABI-2 gate inside any native call is the real compatibility
     // check — a successful call below proves the gate passed.
     if (Ktav::nativeVersion() === '') { throw new RuntimeException('nativeVersion is empty'); }

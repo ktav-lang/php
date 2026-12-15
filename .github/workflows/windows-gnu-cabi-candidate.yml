@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       source-ref:
-        description: Exact binding source commit (0.9 git-core candidate)
+        description: Exact binding source commit (0.9 crates.io candidate)
         required: true
         type: string
   workflow_dispatch:
@@ -134,15 +134,12 @@ jobs:
           import sys
           import tomllib
           from pathlib import Path
-          # The 0.9 candidate generates its own lockfile from the
-          # workspace (the core is the immutable GIT pin c1d569f, not a
-          # registry crate) and verifies it fail-closed before any
-          # build; the generated lock doubles as staged evidence below.
           subprocess.run(['cargo', 'generate-lockfile'], check=True)
+          subprocess.run(['cargo', 'update', '-p', 'ktav', '--precise', '0.9.0'], check=True)
           core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
-          REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
-          if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=' + REV + '#' + REV:
-              raise SystemExit('ktav core is not the immutable %s git pin: %r' % (REV[:7], core[0]))
+          CORE_SHA256 = '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'
+          if len(core) != 1 or core[0].get('version') != '0.9.0' or core[0].get('source') != 'registry+https://github.com/rust-lang/crates.io-index' or core[0].get('checksum') != CORE_SHA256:
+              raise SystemExit('unexpected ktav package: %r' % core)
           evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
           subprocess.run([sys.executable, 'scripts/prepare_cabi_notices.py', str(evidence)], check=True)
           for name in ['LICENSE-MIT', 'LICENSE-APACHE']:
@@ -196,7 +193,7 @@ jobs:
               raise SystemExit('candidate compiler missing')
           evidence = root / 'cabi-gnullvm-evidence'
           (evidence / 'compiler-version.txt').write_bytes(subprocess.check_output([str(compiler), '--version']))
-          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': 'PHP 0.9.0 git-core (c1d569f, ABI 2) C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.'}
+          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': 'PHP 0.9.0 crates.io (0.9.0, ABI 2) C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.'}
           (evidence / 'source-provenance.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
           key = 'CARGO_TARGET_' + os.environ['CABI_TARGET'].upper().replace('-', '_') + '_LINKER'
           flags = ['-C', 'target-feature=+crt-static', '-C', 'link-arg=-Wl,-Map,' + (evidence / 'native-link.map').as_posix(), '-C', 'link-arg=-Wl,--reproduce=' + (root / 'cabi-gnullvm-link.tar').as_posix()]

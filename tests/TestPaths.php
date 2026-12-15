@@ -53,9 +53,9 @@ final class TestPaths
 
     /**
      * Spec 0.9 corpus root (diagnostics09: 30 EOF + 42 malformed-UTF8
-     * new invalid fixtures; total 412 = 228 valid / 162 invalid /
+     * new invalid fixtures; total 427 = 240 valid / 165 invalid /
      * 5 unrepresentable / 4 parseable-unrepresentable / 13 strict-lossy).
-     * Parent pins the spec submodule to a45275688557dc9ecc24a82afb491dd46e615d4d.
+     * Parent pins the spec submodule to e946fa0a2c4fbc0529c4f47c6f0ee516c0216a76.
      * `KTAV_SPEC09_DIR` overrides (CI / parent checkouts).
      */
     public static function spec09(): string

@@ -173,21 +173,15 @@ jobs:
           ini-values: ffi.enable=1, xdebug.mode=off
           coverage: xdebug
 
-      # Provenance (release guards NOT weakened — the target moved):
-      # Cargo.lock is generated in CI, NOT committed. The ktav core is
-      # the IMMUTABLE GIT PIN chosen by the user for the 0.9
-      # source-edit/mutation ABI (rev c1d569f60b7f64fe94b5f022082a52c0bcac194e);
-      # the TOML parse must show exactly one ktav [[package]] whose
-      # source is that exact git rev — a registry swap, a local-path
-      # override, a moved rev or a different branch fails the job here.
-      - name: Generate Cargo.lock and verify the immutable ktav git-core pin (c1d569f, ABI 2)
+      - name: Generate Cargo.lock and verify the immutable ktav crates.io pin (0.9.0, ABI 2)
         shell: bash
         run: |
           set -e
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import sys, tomllib
-          REV = 'c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          CORE_SHA256 = '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'
           with open('Cargo.lock', 'rb') as f:
               data = tomllib.load(f)
           pkgs = [p for p in data.get('package', []) if p.get('name') == 'ktav']
@@ -195,13 +189,9 @@ jobs:
               sys.exit('expected exactly one ktav [[package]] entry, found %d' % len(pkgs))
           p = pkgs[0]
           src = p.get('source', '')
-          if src != 'git+https://github.com/ktav-lang/rust?rev=' + REV + '#' + REV or p.get('version') != '0.9.0':
-              sys.exit('ktav source %r is not the ktav-lang/rust git pin' % src)
-          if REV not in src:
-              sys.exit('ktav git source %r does not pin the immutable rev %s' % (src, REV))
-          if 'registry+' in src or 'path+' in src:
-              sys.exit('ktav source %r is a registry or local-path dependency' % src)
-          print('ktav immutable git-core pin verified:', src)
+          if src != 'registry+https://github.com/rust-lang/crates.io-index' or p.get('version') != '0.9.0' or p.get('checksum') != CORE_SHA256:
+              sys.exit('unexpected ktav package: %r' % p)
+          print('ktav immutable crates.io pin verified:', src)
           PY
           # ABI gate: the pinned core must export the ABI-2 set before
           # any PHP native cell runs.
@@ -210,13 +200,13 @@ jobs:
           with open('Cargo.toml', 'rb') as f:
               ws = tomllib.load(f)
           ktav = ws['workspace']['dependencies']['ktav']
-          if ktav.get('git') != 'https://github.com/ktav-lang/rust' or ktav.get('rev') != 'c1d569f60b7f64fe94b5f022082a52c0bcac194e':
-              sys.exit('workspace ktav dependency is not the immutable c1d569f pin: %r' % (ktav,))
-          print('workspace ktav dependency pinned:', ktav['rev'])
+          if ktav != {'version': '0.9.*'}:
+              sys.exit('workspace ktav dependency is not the 0.9.* requirement: %r' % (ktav,))
+          print('workspace ktav dependency pinned:', ktav['version'])
           PY
 
       - name: Build native library
-        run: cargo build --release -p ktav-cabi
+        run: cargo build --locked --release -p ktav-cabi
 
       - name: Composer install
         run: composer install --prefer-dist --no-progress
@@ -233,7 +223,7 @@ jobs:
         # backend is enabled but the artifact is missing), pure cells
         # always run. The corpus runners are fail-closed on the pinned
         # spec submodule (required SHA
-        # a45275688557dc9ecc24a82afb491dd46e615d4d); `KTAV_SPEC_DIR`
+        # e946fa0a2c4fbc0529c4f47c6f0ee516c0216a76); `KTAV_SPEC_DIR`
         # overrides the corpus path if ever needed.
         env:
           KTAV_ENABLED_BACKENDS: native,pure
@@ -248,7 +238,7 @@ jobs:
   # native cells, and Corpus::requireNative() SKIPs (never fails) only
   # for the not-enabled case — every pure cell must pass.
   # The corpus comes from the pinned spec submodule (recursive checkout
-  # below; required SHA a45275688557dc9ecc24a82afb491dd46e615d4d) — a
+  # below; required SHA e946fa0a2c4fbc0529c4f47c6f0ee516c0216a76) — a
   # missing corpus FAILS this job, it never skips.
   test-pure:
     name: 'pure (no Rust/native artifact) ${{ matrix.os }} / PHP ${{ matrix.php }}'
@@ -325,6 +315,12 @@ jobs:
       # "suggest"), so no platform-req waiver is needed here.
       - name: Composer install
         run: composer install --prefer-dist --no-progress
+
+      - name: Portable spec regressions (pure)
+        shell: bash
+        run: |
+          python3 -I ci/portable09.py "$RUNNER_TEMP/portable09.json"
+          php tests/portable09.php "$RUNNER_TEMP/portable09.json"
 
       - name: Kahlan (pure suites only, zero native cells)
         env:

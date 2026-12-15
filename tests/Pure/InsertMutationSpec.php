@@ -26,9 +26,6 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
         expect(PureBackend::renameKey("cfg: {a.b: 1, a.c: 2}\n", 'cfg.a.b', 'd'))
             ->toBe("cfg: {a.d: 1, a.c: 2}\n");
         $fails(static function () {
-            PureBackend::removeValue("cfg: {a.b: 1, a.c: 2}\n", 'cfg.a.b');
-        }, 'EditUnsupported');
-        $fails(static function () {
             PureBackend::insertValue("cfg: {a.b: 1}\n", 'cfg.a.x', 2);
         }, 'EditUnsupported');
     });
@@ -63,10 +60,20 @@ describe('pure insert mutation regressions (Rust edit_mutate.rs oracle)', functi
             ->toBe("\xEF\xBB\xBFfirst: 1\r\ncfg: [{a: 1, b: 2,}]\nlast: 2\r");
     });
 
-    it('returns the Rust Unsupported oracle for inline dotted mutation paths', function () use ($fails) {
-        $fails(static function () {
-            PureBackend::removeValue("cfg: {a.b: 1, a.c: 2}\n", 'cfg.a.b');
-        }, 'EditUnsupported');
+    it('removes dotted inline leaves from the physical parent', function () {
+        $file = dirname(\Ktav\Tests\TestPaths::spec09()) . '/regressions/remove.json';
+        $rows = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $checked = 0;
+        foreach ($rows as [$source, $path, $segments, $expected]) {
+            if ($path === 'cfg.a.b' && strpos($source, 'a.b: 1') !== false && strpos($source, 'a.c: 2') !== false) {
+                expect(PureBackend::removeValueSegments($source, $segments))->toBe($expected);
+                expect(PureBackend::removeValue($source . "
+", $path))->toBe($expected . "
+");
+                ++$checked;
+            }
+        }
+        expect($checked)->toBe(2);
     });
 
     it('matches root EOL, comment, BOM and empty-root insertion oracles', function () use ($insert) {

@@ -426,7 +426,10 @@ final class PureParser
         $n = count($rawSegs);
         $decoded = [];
         $cur = $table;
+        $offset = $ps;
         foreach ($rawSegs as $i => $rawSeg) {
+            $segmentStart = $offset;
+            $offset += strlen($rawSeg) + 1;
             // One tick per decoded descent segment: O(segments) is the
             // correct-work bound. The pair lookup below is a PHP hash
             // lookup — trusted and unmeterable — so an uninstrumented
@@ -447,7 +450,9 @@ final class PureParser
                 if ($d['err'] === 'InvalidKey') {
                     $this->fail('InvalidKey', $ps, $pe, ['key' => $raw]);
                 }
-                $at = $ps + $ss + $d['at'];
+                $at = $segmentStart + $ss + $d['at'];
+                $width = ($this->src[$at + 1] ?? '') === 'u' ? 6 : 2;
+                $d['seq'] = substr($d['seq'], 0, $width);
                 $this->fail('BadEscapeSequence', $at, $at + strlen($d['seq']), ['seq' => $d['seq']]);
             }
             if ($d['val'] === '') {

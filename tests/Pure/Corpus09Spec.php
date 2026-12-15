@@ -10,7 +10,7 @@ use Ktav\Tests\TestPaths;
  * Spec 0.9 corpus runner (see Corpus09 for the REAL schema contract):
  * every fixture is executed through the pure parser over the RAW BYTES
  * and, when the native backend is enabled (KTAV_ENABLED_BACKENDS),
- * through the native bytes API too. ALL 72 diagnostics09 fixtures run
+ * through the native bytes API too. ALL 75 diagnostics09 fixtures run
  * on both backends.
  *
  * The corpus is REQUIRED — a missing directory FAILS this spec, it
@@ -24,7 +24,7 @@ describe('spec 0.9 corpus (fail-closed, raw bytes, dual backend)', function () {
     });
 
     // The guard itself runs FIRST: any count/category/flag drift fails.
-    it('guards the closed 0.9 category set, counts and the 72 diagnostics09', function () {
+    it('guards the closed 0.9 category set, counts and the 75 diagnostics09', function () {
         $fixtures = Corpus09::fixtures();
         expect(array_keys($fixtures))->toBe(array_keys(Corpus09::CATEGORIES));
         $total = 0;

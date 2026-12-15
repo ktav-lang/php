@@ -12,7 +12,7 @@ jobs:
     with:
       # The caller passes the EXACT binding head under review — the PR
       # head SHA — never a stale historical ref. The producer validates
-      # the checkout against this SHA and the git core pin c1d569f.
+      # the checkout against this SHA and the crate pin 0.9.0.
       source-ref: ${{ github.event.pull_request.head.sha }}
 
   # Ordinary PR gate for the release distribution: reuses the SAME shared

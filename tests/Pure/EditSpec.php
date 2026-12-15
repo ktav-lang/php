@@ -500,16 +500,14 @@ describe('pure source edit (spec 0.9 semantics)', function () {
         }, 'EditUnsupported');
     });
 
-    it('keeps Object equality order-insensitive (Rust IndexMap PartialEq)', function () use ($edit, $editSegs) {
-        // Equal object, different key order: BYTE-IDENTICAL no-op.
+    it('preserves requested Object order', function () use ($edit, $editSegs) {
         $src = "k: {a: 1, b: 2}\n";
-        expect($edit($src, 'k', ['b' => 2, 'a' => 1]))->toBe($src);
-        expect($editSegs($src, ['k'], ['b' => 2, 'a' => 1]))->toBe($src);
+        expect($edit($src, 'k', ['b' => 2, 'a' => 1]))->toBe("k: {b: 2, a: 1}\n");
+        expect($editSegs($src, ['k'], ['b' => 2, 'a' => 1]))->toBe("k: {b: 2, a: 1}\n");
         // Arrays stay ORDERED: a reordered array is a real change.
         expect($edit("k: {a: [1, 2]}\n", 'k.a', [2, 1]))->toBe("k: {a: [2, 1]}\n");
-        // Nested objects compare order-insensitively at every level.
         expect($edit("k: {a: {x: 1, y: 2}, b: 3}\n", 'k', ['b' => 3, 'a' => ['y' => 2, 'x' => 1]]))
-            ->toBe("k: {a: {x: 1, y: 2}, b: 3}\n");
+            ->toBe("k: {b: 3, a: {y: 2, x: 1}}\n");
     });
 
     it('splices a reordered object when a value actually differs', function () use ($edit) {

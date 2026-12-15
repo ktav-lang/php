@@ -305,6 +305,7 @@ final class PureWriter
         PureWorkMeter::tick(); // per emitted pair line
         // § 5.9.0 EmptyKeyName, before any key byte is emitted.
         if ($key === '') {
+            $this->path[] = $key;
             $this->fail('EmptyKeyName');
         }
         $this->indent($indent);
