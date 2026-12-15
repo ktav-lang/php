@@ -1970,7 +1970,7 @@ final class EditSplice
         $opener = $c['t'] === 'object' ? '{' : '[';
         $closer = $c['t'] === 'object' ? '}' : ']';
         $childIndent = $indent . '    ';
-        return $opener . $eol . self::indentLines($doc, $childIndent, $eol) . $eol . $indent . $closer;
+        return $opener . $eol . self::indentLines($doc, $childIndent, $eol, $opener) . $eol . $indent . $closer;
     }
 
     /** @param mixed $c */
@@ -2013,8 +2013,7 @@ final class EditSplice
 
     /**
      * Prefix every non-empty line with $childIndent, keeping verbatim
-     * multiline-string content verbatim (context heuristic, fail-closed
-     * under the semantic verification).
+     * multiline-string content verbatim.
      *
      * The closing `))` line of a verbatim block is a STRUCTURAL marker,
      * not data: the writer renders the block at its own document depth
@@ -2024,26 +2023,30 @@ final class EditSplice
      * equal to `))` is impossible (the § 5.6.1 chooser fails closed on
      * a sole `))` line), so the trim test can only match the closer.
      */
-    private static function indentLines(string $doc, string $childIndent, string $eol): string
+    private static function indentLines(string $doc, string $childIndent, string $eol, string $root): string
     {
-        $lines = explode("\n", $doc);
         $out = [];
-        $inVerbatim = false;
-        foreach ($lines as $line) {
-            $t = PureScanner::trim($line);
-            if ($line !== '' && !$inVerbatim) {
-                $out[] = $childIndent . $line;
-            } elseif ($inVerbatim && $t === '))') {
-                // Structural closer of the verbatim block: reindent.
-                $out[] = $childIndent . $line;
-                $inVerbatim = false;
-            } else {
-                $out[] = $line;
+        $containers = [$root];
+        $closer = null;
+        foreach (explode("\n", $doc) as $line) {
+            $token = PureScanner::trim($line);
+            $data = $closer === '))' && $token !== $closer;
+            $out[] = $line === '' || $data ? $line : $childIndent . $line;
+            if ($closer !== null) {
+                if ($token === $closer) { $closer = null; }
+                continue;
             }
-            if (!$inVerbatim && substr($line, -2) === '((') {
-                [$sep, $marker] = PureScanner::findSeparator($line, 0, strlen($line));
-                $inVerbatim = $t === '((' || ($marker === 1 && $sep !== null
-                    && PureScanner::trim(substr($line, $sep + 1)) === '((');
+            if (end($containers) === '{' && $token !== '}') {
+                [$sep, $marker] = PureScanner::findSeparator($token, 0, strlen($token));
+                if ($sep === null || $marker !== 1) { continue; }
+                $token = PureScanner::trim(substr($token, $sep + 1));
+            }
+            if ($token === '(' || $token === '((') {
+                $closer = $token === '(' ? ')' : '))';
+            } elseif ($token === '{' || $token === '[') {
+                $containers[] = $token;
+            } elseif ($token === '}' || $token === ']') {
+                array_pop($containers);
             }
         }
         return implode($eol, $out);
