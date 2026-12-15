@@ -316,6 +316,12 @@ jobs:
       - name: Composer install
         run: composer install --prefer-dist --no-progress
 
+      - name: Portable spec regressions (pure)
+        shell: bash
+        run: |
+          python3 -I ci/portable09.py "$RUNNER_TEMP/portable09.json"
+          php tests/portable09.php "$RUNNER_TEMP/portable09.json"
+
       - name: Kahlan (pure suites only, zero native cells)
         env:
           KTAV_ENABLED_BACKENDS: pure
