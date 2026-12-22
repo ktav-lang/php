@@ -11,24 +11,22 @@ MINOR 递增即破坏性变更。
 后者见
 [`ktav-lang/spec`](https://github.com/ktav-lang/spec/blob/main/CHANGELOG.md)。
 
-## 尚未发布 — 0.9 准备版本
+## 0.9.0 — 2026-12-15
 
 - 新增原生及独立纯实现的路径编辑，支持点分文本或字面路径段：源文本拼接、保留容器形式、最小可读性展开、注释保护、逐字节 no-op 及语义验证。
 - 应用 0.9 源诊断及固定的 412 个一致性 fixture，包括 72 个诊断 fixture，检查原始 UTF-8 字节位置及从起始标记到 EOF 的区间。
-- 原生后端使用不可变的 0.9 准备核心及 C ABI 2；纯实现不需要原生二进制。包版本不变，这些功能尚未包含在已发布的 0.8.1 中。
-- 候选版本对齐：workspace `ktav-cabi` 0.9.0（spec-version 0.9.0）、pure 标记 `pure-0.9.0`、原生库版本 `0.9.0`；不可变核心 pin 更新为 `ktav = "0.9.*" (crates.io)`（ABI 2）。0.9 候选通过 staged 且经 CI 验证的二进制（`KTAV_LIB_PATH`）离线解析原生库；v0.9.0 发布下载仅在发布后可用，本候选不发布任何包。
+- 原生后端使用0.9 核心及 C ABI 2；纯实现不需要原生二进制。
+- 版本对齐：workspace `ktav-cabi` 0.9.0（spec-version 0.9.0）、pure 标记 `pure-0.9.0`、原生库版本 `0.9.0`；不可变核心 pin 更新为 `ktav = "0.9.*" (crates.io)`（ABI 2）。
 
 ### 文档
 
-- 扩展 README 示例：点分路径与字面键、混合数组、String/Integer 区别、多行展开、逐字节 no-op 及 BOM/CRLF/EOF 保留。明确 0.9 字节诊断、安全拒绝、ABI 2 和独立纯实现用法；这些新增功能不属于已发布的 0.8.1。
+- 扩展 README 示例：点分路径与字面键、混合数组、String/Integer 区别、多行展开、逐字节 no-op 及 BOM/CRLF/EOF 保留。明确 0.9 字节诊断、安全拒绝、ABI 2 和独立纯实现用法。
 
-## Unreleased
+- PHP 源文本修改现已在 native 和独立 pure 后端中支持插入、删除及重命名。插入会添加新的最后一个 Object 键而不覆盖已有键；删除现有 Object 成员或 Array 元素但保留祖先（后续 Array 元素会移位）；重命名要求最后一个 Object 成员存在且同一 Object 中目标键不存在，同时保留位置和值。插入要求父级是现有 Object；不支持向 Array 插入。Native 使用 ABI 2 及已验证的 Rust 核心 pin `ktav = "0.9.*" (crates.io)`。
 
-- PHP 源文本修改现已在 native 和独立 pure 后端中支持插入、删除及重命名。插入会添加新的最后一个 Object 键而不覆盖已有键；删除现有 Object 成员或 Array 元素但保留祖先（后续 Array 元素会移位）；重命名要求最后一个 Object 成员存在且同一 Object 中目标键不存在，同时保留位置和值。插入要求父级是现有 Object；不支持向 Array 插入。Native 使用 ABI 2 及已验证的 Rust 核心 pin `ktav = "0.9.*" (crates.io)`；包版本不变，这些尚未发布的 0.9 功能不属于已发布的 0.8.1。
+## 0.8.1 — 2026-10-22
 
-### 0.8.1
-
-#### 新增
+### 新增
 
 - **纯 PHP 后端** —— 用纯 PHP 实现的 Ktav 0.8.1 完整解析器与写入器，
   双向皆可，作为 Rust 后端实现的完整替代。通过 `Ktav\PureBackend`
@@ -39,7 +37,7 @@ MINOR 递增即破坏性变更。
   纯后端只需要 `ext-json` —— 无需 FFI 扩展，也无需下载原生二进制。
   两条路径产生相同的 `KtavException` 九字段错误信封，带字节偏移区间。
 
-#### 变更
+### 变更
 
 - 核心升级到已发布的 Rust ktav **0.8.1**；规范固定为 0.8.1
   （规范性语料库 0.8.1），原生资源由其构建。

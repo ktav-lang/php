@@ -1,7 +1,7 @@
 >>>>> lang=en
-## Prepared Windows native runtime
+## Windows native runtime
 
-The prepared **0.8.1** Windows C ABI uses genuine
+The **0.9.0** Windows C ABI uses genuine
 `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm` targets with
 the pinned LLVM MinGW UCRT SDK instead of the MSVC build path. Public DLL
 filenames are unchanged. PHP process CPU must match the DLL; an x64 PHP
@@ -20,13 +20,13 @@ Windows system/UCRT APIs remain OS dependencies.
 
 Six previously documented canonical round-trip gaps remain unchanged.
 The two no-expectation cycle specifications also require separate bounded
-native/pure child execution. This runtime preparation does not publish a
-package, accept Microsoft redistribution terms or repair historical assets.
+native/pure child execution.
+Assets of earlier releases are unchanged.
 
 >>>>> lang=ru
-## Подготовленный нативный Windows runtime
+## Нативный Windows runtime
 
-Подготовленный Windows C ABI **0.8.1** использует настоящие цели
+Windows C ABI **0.9.0** использует настоящие цели
 `x86_64-pc-windows-gnullvm` и `aarch64-pc-windows-gnullvm` с закреплённым
 LLVM MinGW UCRT SDK вместо сборки MSVC. Публичные имена DLL сохранены.
 Архитектура процесса PHP должна совпадать с DLL: x64 PHP на Windows ARM64
@@ -46,13 +46,13 @@ LLVM MinGW UCRT SDK вместо сборки MSVC. Публичные имен�
 
 Шесть ранее документированных canonical round-trip gaps не изменены.
 Две cycle specifications без `expect()` дополнительно требуют отдельного
-bounded native/pure child execution. Эта подготовка не публикует пакет,
-не принимает Microsoft redistribution terms и не исправляет старые assets.
+bounded native/pure child execution.
+Файлы прежних выпусков не изменены.
 
 >>>>> lang=zh
-## 准备中的 Windows 原生运行时
+## Windows 原生运行时
 
-准备中的 **0.8.1** Windows C ABI 使用真正的
+**0.9.0** Windows C ABI 使用真正的
 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm` 目标以及固定的
 LLVM MinGW UCRT SDK，而非 MSVC 构建路径。公开 DLL 文件名不变。
 PHP 进程的 CPU 必须与 DLL 匹配：Windows ARM64 上的 x64 PHP 进程仍需 x64 DLL。
@@ -67,6 +67,6 @@ PHP 进程的 CPU 必须与 DLL 匹配：Windows ARM64 上的 x64 PHP 进程仍�
 Windows 系统/UCRT API 仍由操作系统提供。
 
 此前记录的六个 canonical round-trip 限制保持不变。两个不含 `expect()` 的
-cycle specifications 还必须单独执行有界 native/pure 子进程测试。这些准备不会
-发布软件包、接受 Microsoft 再分发条款，也不会修复历史资产。
+cycle specifications 还必须单独执行有界 native/pure 子进程测试。此前版本的
+release 资产保持不变。
 

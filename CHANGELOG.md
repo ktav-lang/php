@@ -11,24 +11,22 @@ This changelog tracks **binding releases**, not changes to the Ktav format
 itself — for the latter see
 [`ktav-lang/spec`](https://github.com/ktav-lang/spec/blob/main/CHANGELOG.md).
 
-## Unreleased — 0.9 preparation
+## 0.9.0 — 2026-12-15
 
 - Add native and standalone pure editing by textual path or literal segments: source splicing, preserved container forms, minimal readability transitions, comment protection, byte-identical no-op and semantic verification.
 - Apply 0.9 source diagnostics and the pinned 412-case conformance corpus, including 72 diagnostic fixtures with raw UTF-8 byte locations and EOF opener spans.
-- Native uses the immutable preparing-0.9 core and C ABI 2; pure remains independent of native binaries. Package versions are unchanged; this functionality is not published in 0.8.1.
-- Release-candidate version alignment: workspace `ktav-cabi` 0.9.0 (spec-version 0.9.0), pure marker `pure-0.9.0`, native library version `0.9.0`; the immutable core pin moves to `ktav = "0.9.*" (crates.io)` (ABI 2). The 0.9 candidate resolves the native library OFFLINE from the staged CI-verified binary (`KTAV_LIB_PATH`); the v0.9.0 release download appears only after publication, and this candidate publishes nothing.
+- Native uses the 0.9 core and C ABI 2; pure remains independent of native binaries.
+- Version alignment: workspace `ktav-cabi` 0.9.0 (spec-version 0.9.0), pure marker `pure-0.9.0`, native library version `0.9.0`; the immutable core pin moves to `ktav = "0.9.*" (crates.io)` (ABI 2).
 
 ### Documentation
 
-- Expand README examples for dotted and literal-key paths, mixed arrays, String/Integer identity, multiline unfolding, byte-identical no-op and BOM/CRLF/EOF preservation. Clarify 0.9 byte diagnostics, safe refusal, ABI 2 and standalone pure usage; these additions are not part of published 0.8.1.
+- Expand README examples for dotted and literal-key paths, mixed arrays, String/Integer identity, multiline unfolding, byte-identical no-op and BOM/CRLF/EOF preservation. Clarify 0.9 byte diagnostics, safe refusal, ABI 2 and standalone pure usage.
 
-## Unreleased
+- PHP source mutation now includes insert, remove and rename in both native and standalone pure backends. Insert adds a new final Object key without overwriting; remove targets an existing Object member or Array element without pruning ancestors (later Array elements shift); rename requires an existing final Object member and an absent destination key in that Object, preserving position and value. Insert requires an existing parent Object; Array insertion is unsupported. Native uses ABI 2 and the verified Rust core pin `ktav = "0.9.*" (crates.io)`.
 
-- PHP source mutation now includes insert, remove and rename in both native and standalone pure backends. Insert adds a new final Object key without overwriting; remove targets an existing Object member or Array element without pruning ancestors (later Array elements shift); rename requires an existing final Object member and an absent destination key in that Object, preserving position and value. Insert requires an existing parent Object; Array insertion is unsupported. Native uses ABI 2 and the verified Rust core pin `ktav = "0.9.*" (crates.io)`; package versions remain unchanged and this unreleased 0.9 functionality is not part of published 0.8.1.
+## 0.8.1 — 2026-10-22
 
-### 0.8.1
-
-#### Added
+### Added
 
 - **Pure-PHP backend** — a full parser AND writer implementation of
   Ktav 0.8.1 in pure PHP, usable in both directions as a complete
@@ -42,7 +40,7 @@ itself — for the latter see
   download. The same `KtavException` nine-field error envelopes with
   byte-offset spans are produced on both paths.
 
-#### Changed
+### Changed
 
 - Core upgraded to the published Rust ktav **0.8.1**; the spec is
   pinned to 0.8.1 (normative corpus 0.8.1) and native assets are

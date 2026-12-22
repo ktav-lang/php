@@ -92,7 +92,7 @@ $text = Ktav::dumps($doc);
 
 A complete runnable example lives in [`examples/basic.php`](examples/basic.php).
 
-> **Unreleased (0.9 preparation):** These editing APIs and updated diagnostics are not included in published 0.8.1 packages. Native backends require the pinned 0.9 core (C ABI 2 for C-FFI); pure backends remain standalone.
+> **Since 0.9.0:** These editing APIs and updated diagnostics require version 0.9.0 or later. Native backends use the 0.9 core (C ABI 2 for C-FFI); pure backends remain standalone.
 
 ## API
 
@@ -179,9 +179,9 @@ stay ordered.
 
 ### Source-edit cookbook
 
-These examples describe the unreleased 0.9 API, not the published 0.8.1 package. Value replacement and insert/remove/rename are available through both pure and native backends. Each snippet is independent; Rust `?` assumes an enclosing `Result`-returning function. Go examples panic only for these fixed, known-valid inputs; applications should handle the returned error.
+These examples require version 0.9.0 or later. Value replacement and insert/remove/rename are available through both pure and native backends. Each snippet is independent; Rust `?` assumes an enclosing `Result`-returning function. Go examples panic only for these fixed, known-valid inputs; applications should handle the returned error.
 
-The binding examples use the standalone pure backend, without a native binary. Native entry points accept the same paths and values: `ktav.EditValue` (Go), `Ktav.editValue` (Java), `KtavApi.EditValue(..., KtavBackend.Native)` (C#), `Ktav::editValue` (PHP), the package's native/FFI exports (JS), and `ktav.edit_value` (Python). C-ABI backends require ABI 2; PyO3/N-API/WASM require the matching preparing-0.9 core. Bun/Deno FFI calls return promises: use `await`; pure/Node/WASM examples shown here are synchronous.
+The binding examples use the standalone pure backend, without a native binary. Native entry points accept the same paths and values: `ktav.EditValue` (Go), `Ktav.editValue` (Java), `KtavApi.EditValue(..., KtavBackend.Native)` (C#), `Ktav::editValue` (PHP), the package's native/FFI exports (JS), and `ktav.edit_value` (Python). C-ABI backends require ABI 2; PyO3/N-API/WASM require the matching 0.9 core. Bun/Deno FFI calls return promises: use `await`; pure/Node/WASM examples shown here are synchronous.
 
 Use `PureBackend` or the native backend (`Ktav::`) for value replacement, insertion, removal, and renaming; both backends follow the same mutation contract. Textual paths split on dots, with `\.` for a literal dot and `\\` for a literal backslash; segment variants take decoded literal path segments. For rename, `newKey` is one decoded key, not a path. Bun/Deno FFI calls return promises and require `await`.
 
@@ -454,7 +454,7 @@ On first call:
 `<userCache>` is `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on
 macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 
-The 0.9.0 candidate resolves the native library OFFLINE first: an explicit `KTAV_LIB_PATH` (step 1) pointing at the staged, CI-verified binary is the primary path and never touches the network; the GitHub Release download (step 3) only exists after the v0.9.0 release is published. Overrides and cached binaries are verified at load time by the AUTHORITATIVE C ABI gate: the loaded library must report ABI version 2, or a KtavException names expected vs actual (the version STRING is informational). The
+An explicit `KTAV_LIB_PATH` (step 1) never touches the network. Overrides and cached binaries are verified at load time by the AUTHORITATIVE C ABI gate: the loaded library must report ABI version 2, or a KtavException names expected vs actual (the version STRING is informational). The
 pure PHP backend (`Ktav\PureBackend`) bypasses this entire chain —
 it needs no native library, even with `ext-ffi` disabled.
 
@@ -465,9 +465,9 @@ it needs no native library, even with `ext-ffi` disabled.
 - Prebuilt binaries for: `linux/amd64`, `linux/arm64`, `darwin/amd64`,
   `darwin/arm64`, `windows/amd64`, `windows/arm64`.
 
-## Prepared Windows native runtime
+## Windows native runtime
 
-The prepared **0.8.1** Windows C ABI uses genuine
+The **0.9.0** Windows C ABI uses genuine
 `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm` targets with
 the pinned LLVM MinGW UCRT SDK instead of the MSVC build path. Public DLL
 filenames are unchanged. PHP process CPU must match the DLL; an x64 PHP
@@ -486,8 +486,8 @@ Windows system/UCRT APIs remain OS dependencies.
 
 Six previously documented canonical round-trip gaps remain unchanged.
 The two no-expectation cycle specifications also require separate bounded
-native/pure child execution. This runtime preparation does not publish a
-package, accept Microsoft redistribution terms or repair historical assets.
+native/pure child execution.
+Assets of earlier releases are unchanged.
 
 ## License
 

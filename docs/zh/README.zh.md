@@ -92,7 +92,7 @@ $text = Ktav::dumps($doc);
 
 完整可运行示例见 [`examples/basic.php`](../../examples/basic.php)。
 
-> **尚未发布（0.9 准备版本）：** 这些编辑 API 和更新后的诊断不包含在已发布的 0.8.1 包中。原生后端需要固定的 0.9 核心（C-FFI 使用 C ABI 2）；纯实现仍完全独立。
+> **自 0.9.0 起：** 这些编辑 API 和更新后的诊断需要 0.9.0 或更高版本。原生后端使用 0.9 核心（C-FFI 使用 C ABI 2）；纯实现仍完全独立。
 
 ## API
 
@@ -166,9 +166,9 @@ Integer 身份是精确的数字串比较，Float 身份是精确的 f64 比较�
 
 ### 源文本编辑示例
 
-以下示例适用于尚未发布的 0.9 API，而非已发布的 0.8.1 包。值替换以及插入、删除和重命名操作可通过 pure 和 native 后端使用。各代码片段相互独立；Rust 的 `?` 假定外层函数返回 `Result`。Go 示例仅针对固定且有效的输入使用 panic；应用程序应处理返回的错误。
+以下示例需要 0.9.0 或更高版本。值替换以及插入、删除和重命名操作可通过 pure 和 native 后端使用。各代码片段相互独立；Rust 的 `?` 假定外层函数返回 `Result`。Go 示例仅针对固定且有效的输入使用 panic；应用程序应处理返回的错误。
 
-绑定示例使用无需原生二进制的独立纯实现。原生入口接收相同的路径和值：Go 的 `ktav.EditValue`、Java 的 `Ktav.editValue`、C# 的 `KtavApi.EditValue(..., KtavBackend.Native)`、PHP 的 `Ktav::editValue`、JS 包的 native/FFI 导出及 Python 的 `ktav.edit_value`。C ABI 后端要求 ABI 2；PyO3/N-API/WASM 要求兼容的 0.9 准备核心。Bun/Deno FFI 返回 promise，需要 `await`；此处 pure/Node/WASM 示例为同步调用。
+绑定示例使用无需原生二进制的独立纯实现。原生入口接收相同的路径和值：Go 的 `ktav.EditValue`、Java 的 `Ktav.editValue`、C# 的 `KtavApi.EditValue(..., KtavBackend.Native)`、PHP 的 `Ktav::editValue`、JS 包的 native/FFI 导出及 Python 的 `ktav.edit_value`。C ABI 后端要求 ABI 2；PyO3/N-API/WASM 要求兼容的 0.9 核心。Bun/Deno FFI 返回 promise，需要 `await`；此处 pure/Node/WASM 示例为同步调用。
 
 值替换以及插入、删除和重命名操作可使用 `PureBackend` 或 native 后端（`Ktav::`）；两种后端遵循相同的修改契约。文本路径按点拆分；`\.` 表示字面点，`\\` 表示字面反斜杠。路径段变体接收已解码的字面路径段。重命名时，`newKey` 是单个已解码键名，而非路径。Bun/Deno FFI 调用返回 promise，需要 `await`。
 
@@ -439,7 +439,7 @@ x.y\.z: v
 `<userCache>` 在 Windows 上是 `%LOCALAPPDATA%`，macOS 上是
 `~/Library/Caches`，Linux 上是 `$XDG_CACHE_HOME` 或 `~/.cache`。
 
-候选 0.9.0 首先离线解析原生库：显式 `KTAV_LIB_PATH`（步骤 1）指向 staged 且经 CI 验证的二进制是主要路径，不访问网络；GitHub Release 下载（步骤 3）仅在 v0.9.0 发布后可用。覆盖路径与缓存的二进制在加载时由权威的 C ABI 门校验：加载的库必须报告 ABI 版本 2，否则抛出 KtavException 并指明期望与实际（版本字符串仅为信息性）。纯 PHP 后端
+显式设置 `KTAV_LIB_PATH`（步骤 1）时不访问网络。覆盖路径与缓存的二进制在加载时由权威的 C ABI 门校验：加载的库必须报告 ABI 版本 2，否则抛出 KtavException 并指明期望与实际（版本字符串仅为信息性）。纯 PHP 后端
 （`Ktav\PureBackend`）完全绕过这条链 —— 即使 `ext-ffi` 被禁用，
 它也不需要原生库。
 
@@ -450,9 +450,9 @@ x.y\.z: v
 - 预编译二进制覆盖：`linux/amd64`、`linux/arm64`、`darwin/amd64`、
   `darwin/arm64`、`windows/amd64`、`windows/arm64`。
 
-## 准备中的 Windows 原生运行时
+## Windows 原生运行时
 
-准备中的 **0.8.1** Windows C ABI 使用真正的
+**0.9.0** Windows C ABI 使用真正的
 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm` 目标以及固定的
 LLVM MinGW UCRT SDK，而非 MSVC 构建路径。公开 DLL 文件名不变。
 PHP 进程的 CPU 必须与 DLL 匹配：Windows ARM64 上的 x64 PHP 进程仍需 x64 DLL。
@@ -467,8 +467,8 @@ PHP 进程的 CPU 必须与 DLL 匹配：Windows ARM64 上的 x64 PHP 进程仍�
 Windows 系统/UCRT API 仍由操作系统提供。
 
 此前记录的六个 canonical round-trip 限制保持不变。两个不含 `expect()` 的
-cycle specifications 还必须单独执行有界 native/pure 子进程测试。这些准备不会
-发布软件包、接受 Microsoft 再分发条款，也不会修复历史资产。
+cycle specifications 还必须单独执行有界 native/pure 子进程测试。此前版本的
+release 资产保持不变。
 
 ## 许可证
 
